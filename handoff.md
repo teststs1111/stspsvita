@@ -919,3 +919,57 @@ No change to pool size, buffer update semantics, texture quality, audio quality,
    - `buffer-subdata`: compare the small `gl_update_size` / `gl_offset` with the 8 MiB `gl_buffer_size`; the latter is the full buffer capacity, and the source path is the recent-use copy branch.
 3. Correlate the buffer id with later large reserves and existing Act memory snapshots. If the same object is repeatedly replaced, then add narrowly sampled deletion/redefinition lifetime records for that id only if the current trace still cannot establish its release boundary.
 4. Keep the source-level NULL-copy hazard as a candidate, not a claimed crash root cause. Do not patch the prebuilt VitaGL library or change buffer/texture/audio behavior until a same-build trace confirms the path and a reproducible patched-library integration is available.
+
+## 2026-11-28 — separate real exhaustion from diagnostic side effects and harden image fallback
+
+### Latest Vita log: `stsvita(4).log`
+
+Parsed the 2,227-line, 299,341-byte Library upload. It is from a build that predates the current GL buffer-operation context fields, so its caller addresses must not be mapped against the current binary.
+
+- There are 193 `[act2-diag] draw-reserve` records. The 87 requests of exactly 8 MiB are from caller `0x81550a43`; all have `overflow=0 invalid=0` and are served by the circular pool. The other small overflow requests in this log return non-NULL results. There is no failed reserve in this file. This caller differs from the earlier 2026-11-19 builds and is not mapped.
+- City-layer admission starts with RAM-pool free at 10,392 KB and newlib free at 11,237 KB. The eight city-scene image admissions reduce RAM-pool free to 5,016 KB while the logged newlib values remain stable.
+- At the `city-music-open` marker, newlib free has fallen to 3,177 KB and used has risen by about 8 MiB. The current streaming music implementation uses four 16 KiB PCM chunks (64 KiB total per stream), so that 8 MiB step cannot be explained by the music queue itself. The marker is a time boundary, not proof that music caused the allocation.
+- At `city-first-draw`, the legacy pool becomes valid with 8,388,608 bytes remaining; newlib used rises by a further ~8.1 MiB and its arena grows by ~8 MiB. This is consistent with the one-time legacy-pool reservation, not proof of a leak.
+- At `act1-complete`, the snapshot is already near exhaustion: VRAM free 49 KB, RAM free 1,943 KB, PHYCONT free 9,228 KB, newlib free 2,204 KB, used 243,275 KB. The intervening growth is substantial, but the log still cannot distinguish retained game assets, OpenAL buffers, pixmaps/cache, or other native allocations.
+- Startup-only pixmap accounting reports 9,985 KB live, 10,049 KB peak, 124,021 KB allocated, and 114,036 KB disposed. There are no equivalent transition snapshots in this old log.
+- The final failure sequence is line 2224 `bad png sig`, line 2225 VRAM/RAM/PHYCONT near full and external/newlib used 240 MB, line 2226 a 621 ms full GC, then line 2227 a 7,862,828-byte sound PCM malloc failure. The 991,936-byte PCM failure earlier in the run has no sound path in this old log. The separate Java failure at line 2150 names `STS_BossVictoryStinger_1_v3_SFX.ogg` (82,955 encoded bytes); it must not be assumed to be the same failed allocation.
+
+### Important diagnostic side effect removed
+
+The old `misc_glue.c::stsv_img_load` failure logger tried malloc sizes from 64 MiB down to 1 MiB to estimate a "largest malloc". In this log it reports `largestmalloc=64MB` beside `mallinfo free=2MB`. That value is not a passive largest-free-block measurement: the logger itself attempted a 64 MiB allocation and could grow or fragment the heap immediately after an image decode failure. It ran between the bad-PNG report and the later PCM failure. This is a plausible diagnostic side effect, not proof that it caused the PCM failure.
+
+Commit `6f0f625d79f46f49772fbf283e1e8ab6f49df1d1` removes the allocation probe. The failure log now uses passive `mallinfo.keepcost` as `topfree` and explicitly avoids any allocation while the heap is stressed.
+
+### Source changes
+
+Source commit `2b587c63f1e2720c058c5572f9d75691e6770cd7`:
+
+- Added `PngHeader` to validate the full 8-byte PNG signature, 13-byte IHDR length/type, byte-array range, positive dimensions, 8,192-pixel dimension ceiling, and a 16 MiB RGBA fallback ceiling before trusting width/height.
+- `Gdx2DPixmap` now rejects invalid encoded-data ranges, uses overflow-checked RGBA byte counts, frees stb's decoded allocation in a `finally`, and only preserves dimensions for a validated, bounded PNG header. Invalid/non-PNG headers use a 4x4 transparent fallback; if a bounded fallback allocation still throws OOME, it retries 4x4. The normal successful decode path and image quality are unchanged.
+- Added host tests for valid/offset PNG headers, invalid signature, truncated header, bad IHDR length/type, zero/oversized/unsigned-overflow dimensions, area budget, range checks, and RGBA integer overflow.
+- The existing `stsv_tex_path` is now exposed read-only to the image decoder. A failed stb decode logs the source path, input length, first eight bytes, failure reason, and passive heap snapshot. This will distinguish a corrupt PNG from a JPEG/other input or a bad slice on the next same-build log.
+- Act-transition markers now also dump live pixmap accounting and the bounded image read-back cache's entry/byte count. The cache remains the existing 20 MiB LRU with a 1 MiB-per-file cap; no eviction policy or budget was changed.
+- `VitaAudio.newSound` now records the requested path before reading the file. Native WAV/OGG malloc/realloc failure lines include that path and the requested PCM size. This is diagnostic only; decode, sample rate, PCM boost, and playback behavior are unchanged.
+
+### Upstream comparison
+
+- Rechecked `mmrmagno/stspsvita` main: still `173e9a9fa57433bd3cc9d882ae0b60bd574f7569`; no new upstream commits/files have appeared since the recorded SHA.
+- Upstream `VitaAudio` uses a path-based asynchronous SFX worker and pending-play queue. It avoids the compressed Java byte-array path but still allocates decoded native PCM; adopting it would add worker/thread/queue and buffer-lifetime changes. Our current branch already passes the Java byte array directly with `Address.ofData(ogg)` and no longer creates the second unsafe ByteBuffer copy, while `VitaFileHandle.readAll` has an exact-size read path. The remaining compressed-byte saving is not yet enough evidence to justify changing synchronous sound timing/ownership, so the async upstream implementation is deferred.
+- Upstream and our branch both use the same 20 MiB image LRU and 1 MiB-per-file cap. Upstream's current `Gdx2DPixmap` still has the unchecked IHDR fallback; the signature/range/area guard above is a local safety correction.
+- No CJK-font, DDS, NPOT-padding, audio bitrate/sample-rate, texture-resolution, or pool-size change was adopted.
+
+### Validation and limitations
+
+- Host Actions run `46142294206` for source commit `2b587c6` succeeded. Actual steps: `bash -n build.sh`, `./build.sh --help`, and `make test`; all 56 Python tests and Java `FramePacingStatsTest`, `FrameTraceBufferTest`, and new `PngHeaderTest` passed.
+- Host Actions run `46142418684` for source commit `6f0f625` also succeeded with the same actual steps.
+- These host workflows do not compile the Vita-specific native translation units or TeaVM-link the backend. No VitaSDK build was available in this run; no proprietary JAR/assets, generated game assets, or VPK were accessed or created. No physical Vita success is claimed.
+
+### Remaining hypotheses and next task
+
+1. The 7.86 MiB and 991,936-byte PCM allocation failures still need exact sound paths. The next same-build log will now contain them.
+2. The temporary decoded PCM is freed after `alBufferData`, but each persistent OpenAL SFX buffer is released only through `VitaSound.dispose() -> stsv_sound_free()`. Add bounded live AL-buffer count/byte accounting if the next path-correlated trace shows accumulation or missing frees; do not infer a leak from the temporary PCM malloc failure alone.
+3. The new transition pixmap/cache snapshots will show whether live pixmaps or the 20 MiB image cache grow materially between city load and Act 1 completion.
+4. The bad-PNG source path and first bytes remain unknown until a log from the new diagnostic build. The new 4x4 fallback prevents untrusted dimensions from causing a large allocation, but this is a safety fix, not a claimed root-cause fix.
+5. The 8 MiB reserve in `stsvita(4).log` succeeded from the circular pool. Use the existing `buffer-data`/`buffer-subdata` context in a matching build before mapping any caller or changing buffer behavior.
+
+Next concrete task: analyze a same-build Vita log for `[DIAG stb] path/head`, `topfree`, transition `[DIAG pixmap]`/`[DIAG filecache]`, and path-tagged PCM failures; correlate the new `gl_op` reserve fields. Keep audio quality, texture quality, pool sizes, and buffer semantics unchanged until those ownership paths are demonstrated.
