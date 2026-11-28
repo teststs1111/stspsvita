@@ -23,6 +23,17 @@ static stsv_music_tracker g_music_tracker;
 #define STSV_SOURCE_POOL 30
 static ALuint g_sources[STSV_SOURCE_POOL];
 
+/* glibc deprecated mallinfo before mallinfo2; VitaSDK still exposes only mallinfo. */
+static long stsv_audio_heap_used_kb(void) {
+#if defined(__vita__) || defined(VITA)
+    struct mallinfo mi = mallinfo();
+    return (long) mi.uordblks / 1024L;
+#else
+    struct mallinfo2 mi = mallinfo2();
+    return (long) mi.uordblks / 1024L;
+#endif
+}
+
 static void stsv_track_sound_buffer(ALuint buffer) {
     if (buffer == 0) return;
     ALint bytes = 0;
@@ -376,7 +387,7 @@ int64_t stsv_music_open(const void *data, int len) {
 
 int64_t stsv_music_open_path(const void *path_utf8, int len) {
     if (!g_ready || path_utf8 == NULL || len <= 0) return 0;
-    struct mallinfo before = mallinfo();
+    long heap_before_kb = stsv_audio_heap_used_kb();
     char *path = (char *) malloc((size_t) len + 1u);
     if (path == NULL) return 0;
     memcpy(path, path_utf8, (size_t) len);
@@ -391,15 +402,15 @@ int64_t stsv_music_open_path(const void *path_utf8, int len) {
         return 0;
     }
     int64_t handle = stsv_music_finish_open(m);
-    struct mallinfo after = mallinfo();
+    long heap_after_kb = stsv_audio_heap_used_kb();
     int path_len = len > 128 ? 128 : len;
     fprintf(stderr,
             "[DIAG audio] music-open path=%.*s result=%s heap_delta=%ldKB "
             "heap_used=%ldKB music_live=%u\n",
             path_len, (const char *) path_utf8,
             handle != 0 ? "ok" : "failed",
-            ((long) after.uordblks - (long) before.uordblks) / 1024L,
-            (long) after.uordblks / 1024L, g_music_tracker.live_count);
+            heap_after_kb - heap_before_kb,
+            heap_after_kb, g_music_tracker.live_count);
     return handle;
 }
 
@@ -478,7 +489,7 @@ void stsv_music_set_looping(int64_t handle, int loop) {
 
 void stsv_music_free(int64_t handle) {
     if (!g_ready || handle == 0) return;
-    struct mallinfo before = mallinfo();
+    long heap_before_kb = stsv_audio_heap_used_kb();
     stsv_music *m = (stsv_music *) (intptr_t) handle;
     uintptr_t music_id = (uintptr_t) m;
     alSourceStop(m->source);
@@ -488,13 +499,13 @@ void stsv_music_free(int64_t handle) {
     free(m->ogg);
     stsv_music_tracker_remove(&g_music_tracker, music_id);
     free(m);
-    struct mallinfo after = mallinfo();
+    long heap_after_kb = stsv_audio_heap_used_kb();
     fprintf(stderr,
             "[DIAG audio] music-free handle=%08lx heap_delta=%ldKB "
             "heap_used=%ldKB music_live=%u\n",
             (unsigned long) music_id,
-            ((long) after.uordblks - (long) before.uordblks) / 1024L,
-            (long) after.uordblks / 1024L, g_music_tracker.live_count);
+            heap_after_kb - heap_before_kb,
+            heap_after_kb, g_music_tracker.live_count);
 }
 
 /* Snapshot native SFX buffer ownership only at explicit transition markers. */
