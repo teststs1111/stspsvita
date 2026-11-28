@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <malloc.h>
 #include "stsv_audio_diag.h"
 
 static ALCdevice *g_device;
@@ -17,6 +18,7 @@ static ALCcontext *g_context;
 static int g_ready;
 static char g_last_sound_path[192] = "?";
 static stsv_audio_tracker g_sfx_tracker;
+static stsv_music_tracker g_music_tracker;
 
 #define STSV_SOURCE_POOL 30
 static ALuint g_sources[STSV_SOURCE_POOL];
@@ -352,6 +354,7 @@ static int64_t stsv_music_finish_open(stsv_music *m) {
         alBufferData(m->buffers[i], m->format, chunk, (ALsizei) got, m->rate);
         alSourceQueueBuffers(m->source, 1, &m->buffers[i]);
     }
+    stsv_music_tracker_add(&g_music_tracker, (uintptr_t) m);
     return (int64_t) (intptr_t) m;
 }
 
@@ -373,6 +376,7 @@ int64_t stsv_music_open(const void *data, int len) {
 
 int64_t stsv_music_open_path(const void *path_utf8, int len) {
     if (!g_ready || path_utf8 == NULL || len <= 0) return 0;
+    struct mallinfo before = mallinfo();
     char *path = (char *) malloc((size_t) len + 1u);
     if (path == NULL) return 0;
     memcpy(path, path_utf8, (size_t) len);
@@ -386,7 +390,17 @@ int64_t stsv_music_open_path(const void *path_utf8, int len) {
         free(m);
         return 0;
     }
-    return stsv_music_finish_open(m);
+    int64_t handle = stsv_music_finish_open(m);
+    struct mallinfo after = mallinfo();
+    int path_len = len > 128 ? 128 : len;
+    fprintf(stderr,
+            "[DIAG audio] music-open path=%.*s result=%s heap_delta=%ldKB "
+            "heap_used=%ldKB music_live=%u\n",
+            path_len, (const char *) path_utf8,
+            handle != 0 ? "ok" : "failed",
+            ((long) after.uordblks - (long) before.uordblks) / 1024L,
+            (long) after.uordblks / 1024L, g_music_tracker.live_count);
+    return handle;
 }
 
 void stsv_music_update(int64_t handle) {
@@ -464,13 +478,23 @@ void stsv_music_set_looping(int64_t handle, int loop) {
 
 void stsv_music_free(int64_t handle) {
     if (!g_ready || handle == 0) return;
+    struct mallinfo before = mallinfo();
     stsv_music *m = (stsv_music *) (intptr_t) handle;
+    uintptr_t music_id = (uintptr_t) m;
     alSourceStop(m->source);
     alDeleteSources(1, &m->source);
     alDeleteBuffers(STSV_MUSIC_BUFFERS, m->buffers);
     ov_clear(&m->vf);
     free(m->ogg);
+    stsv_music_tracker_remove(&g_music_tracker, music_id);
     free(m);
+    struct mallinfo after = mallinfo();
+    fprintf(stderr,
+            "[DIAG audio] music-free handle=%08lx heap_delta=%ldKB "
+            "heap_used=%ldKB music_live=%u\n",
+            (unsigned long) music_id,
+            ((long) after.uordblks - (long) before.uordblks) / 1024L,
+            (long) after.uordblks / 1024L, g_music_tracker.live_count);
 }
 
 /* Snapshot native SFX buffer ownership only at explicit transition markers. */
@@ -480,12 +504,18 @@ void stsv_audio_diag(const void *label_utf8, int32_t len) {
     fprintf(stderr,
             "[DIAG audio] boundary=%.*s sfx_live=%u sfx_bytes=%luKB "
             "sfx_peak=%luKB loaded=%u freed=%u untracked=%u "
-            "duplicate_adds=%u unmatched_frees=%u last_sound=%s\n",
+            "duplicate_adds=%u unmatched_frees=%u last_sound=%s "
+            "music_live=%u music_peak=%u music_opened=%u music_freed=%u "
+            "music_untracked=%u music_duplicate_adds=%u music_unmatched_frees=%u\n",
             label_len, label,
             g_sfx_tracker.live_count,
             (unsigned long) (g_sfx_tracker.live_bytes >> 10),
             (unsigned long) (g_sfx_tracker.peak_bytes >> 10),
             g_sfx_tracker.total_loaded, g_sfx_tracker.total_freed,
             g_sfx_tracker.untracked, g_sfx_tracker.duplicate_adds,
-            g_sfx_tracker.unmatched_frees, g_last_sound_path);
+            g_sfx_tracker.unmatched_frees, g_last_sound_path,
+            g_music_tracker.live_count, g_music_tracker.peak_live,
+            g_music_tracker.total_opened, g_music_tracker.total_freed,
+            g_music_tracker.untracked, g_music_tracker.duplicate_adds,
+            g_music_tracker.unmatched_frees);
 }

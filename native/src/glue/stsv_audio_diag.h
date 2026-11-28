@@ -72,4 +72,57 @@ static inline int stsv_audio_tracker_remove(stsv_audio_tracker *tracker,
     return 0;
 }
 
+
+#define STSV_MUSIC_TRACK_MAX 32
+
+typedef struct {
+    uintptr_t ids[STSV_MUSIC_TRACK_MAX];
+    uint32_t live_count;
+    uint32_t total_opened;
+    uint32_t total_freed;
+    uint32_t peak_live;
+    uint32_t untracked;
+    uint32_t duplicate_adds;
+    uint32_t unmatched_frees;
+} stsv_music_tracker;
+
+static inline int stsv_music_tracker_add(stsv_music_tracker *tracker,
+                                         uintptr_t id) {
+    if (tracker == 0 || id == 0) return 0;
+    for (uint32_t i = 0; i < STSV_MUSIC_TRACK_MAX; i++) {
+        if (tracker->ids[i] == id) {
+            tracker->duplicate_adds++;
+            return 0;
+        }
+    }
+    for (uint32_t i = 0; i < STSV_MUSIC_TRACK_MAX; i++) {
+        if (tracker->ids[i] == 0) {
+            tracker->ids[i] = id;
+            tracker->live_count++;
+            tracker->total_opened++;
+            if (tracker->live_count > tracker->peak_live) {
+                tracker->peak_live = tracker->live_count;
+            }
+            return 1;
+        }
+    }
+    tracker->untracked++;
+    return 0;
+}
+
+static inline int stsv_music_tracker_remove(stsv_music_tracker *tracker,
+                                            uintptr_t id) {
+    if (tracker == 0 || id == 0) return 0;
+    for (uint32_t i = 0; i < STSV_MUSIC_TRACK_MAX; i++) {
+        if (tracker->ids[i] == id) {
+            tracker->ids[i] = 0;
+            if (tracker->live_count > 0) tracker->live_count--;
+            tracker->total_freed++;
+            return 1;
+        }
+    }
+    tracker->unmatched_frees++;
+    return 0;
+}
+
 #endif

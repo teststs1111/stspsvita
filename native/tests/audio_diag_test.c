@@ -44,6 +44,23 @@ int main(void) {
     assert(tracker.total_freed == STSV_AUDIO_TRACK_MAX + 2);
     assert(tracker.peak_bytes == (uint64_t) STSV_AUDIO_TRACK_MAX * 8);
 
+    stsv_music_tracker music = {0};
+    assert(stsv_music_tracker_add(&music, (uintptr_t) 0x1001));
+    assert(stsv_music_tracker_add(&music, (uintptr_t) 0x1002));
+    assert(music.live_count == 2);
+    assert(music.peak_live == 2);
+    assert(music.total_opened == 2);
+    assert(!stsv_music_tracker_add(&music, (uintptr_t) 0x1001));
+    assert(music.duplicate_adds == 1);
+    assert(stsv_music_tracker_remove(&music, (uintptr_t) 0x1001));
+    assert(music.live_count == 1);
+    assert(music.total_freed == 1);
+    assert(!stsv_music_tracker_remove(&music, (uintptr_t) 0x9999));
+    assert(music.unmatched_frees == 1);
+    assert(stsv_music_tracker_remove(&music, (uintptr_t) 0x1002));
+    assert(music.live_count == 0);
+    assert(music.total_freed == 2);
+
     puts("audio_diag_test: PASS");
     return 0;
 }
