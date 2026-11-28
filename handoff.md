@@ -973,3 +973,18 @@ Source commit `2b587c63f1e2720c058c5572f9d75691e6770cd7`:
 5. The 8 MiB reserve in `stsvita(4).log` succeeded from the circular pool. Use the existing `buffer-data`/`buffer-subdata` context in a matching build before mapping any caller or changing buffer behavior.
 
 Next concrete task: analyze a same-build Vita log for `[DIAG stb] path/head`, `topfree`, transition `[DIAG pixmap]`/`[DIAG filecache]`, and path-tagged PCM failures; correlate the new `gl_op` reserve fields. Keep audio quality, texture quality, pool sizes, and buffer semantics unchanged until those ownership paths are demonstrated.
+
+## 2026-11-28 — bounded OpenAL SFX lifetime accounting
+
+Source commit `b69ebcddf0db738a43687daa5bd71f43b55f9f6b` adds a fixed-capacity tracker for persistent OpenAL SFX buffers:
+
+- After successful WAV/OGG `alBufferData`, query `AL_SIZE` and record the AL buffer ID and decoded byte count in a 512-entry static table.
+- On `stsv_sound_free`, remove the same ID and subtract its recorded bytes.
+- At each existing transition marker, `stsv_audio_diag` reports live SFX buffer count/bytes, peak bytes, successful load/free totals, and duplicate/untracked/unmatched accounting. It also includes the last noted sound path.
+- The tracker performs no allocation, locking, or per-frame work. It does not alter decoded PCM, sample rate, boost, AL source selection, or playback. The temporary decoded PCM is still freed after `alBufferData`; this specifically measures the longer-lived OpenAL buffer ownership path. Music's separate 4 x 16 KiB streaming queue is not counted by this SFX tracker.
+
+The standalone C test `native/tests/audio_diag_test.c` covers add/remove, byte totals and peak, duplicate IDs, unmatched frees, zero-size/untracked buffers, and table capacity. `Makefile test` now runs it. The first CI attempt exposed a test-fixture mistake (the test filled all 512 slots while one was still occupied); the fixture was corrected in `1f7d7b9b314d7424578712d7656076d22b73c186`, with the implementation unchanged.
+
+Host Actions run `46142949550` for `1f7d7b9` succeeded. The actual job steps `Check build script syntax`, `Check build help`, and `Run host-side tests` all passed; logs show 56 Python tests, the three Java helper tests, and `audio_diag_test: PASS`.
+
+This is instrumentation only. The next same-build Vita log should show whether SFX AL buffers accumulate across Act transitions (`loaded` vs `freed`, `sfx_live`, and `sfx_bytes`). If they remain stable, this path is less likely to explain the newlib exhaustion; if they grow, inspect the game's Sound disposal/cache lifecycle before changing it. The tracker does not prove a leak until the counts are correlated with game-owned Sound lifetimes.
