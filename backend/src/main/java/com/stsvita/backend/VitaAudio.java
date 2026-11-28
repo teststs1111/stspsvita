@@ -19,6 +19,8 @@ import com.badlogic.gdx.files.FileHandle;
 @Include("stsvita_glue.h")
 public class VitaAudio implements Audio {
 
+    @Import(name = "stsv_sound_note_path")
+    static native void nSoundNotePath(Address path, int len);
     @Import(name = "stsv_sound_load")
     static native int nSoundLoad(Address data, int len);
     @Import(name = "stsv_sound_free")
@@ -85,6 +87,8 @@ public class VitaAudio implements Audio {
 
     @Override
     public Sound newSound(FileHandle fileHandle) {
+        byte[] path = fileHandle.path().getBytes();
+        nSoundNotePath(Address.ofData(path), path.length);
         byte[] ogg = fileHandle.readBytes();
         if (ogg.length == 0) {
             return new VitaSound(0);

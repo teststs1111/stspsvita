@@ -72,6 +72,9 @@ public class Gdx2DPixmap implements Disposable {
 
     public Gdx2DPixmap(byte[] encodedData, int offset, int len, int requestedFormat)
             throws IOException {
+        if (!PngHeader.validRange(encodedData, offset, len)) {
+            throw new IOException("Invalid image data range");
+        }
         if (isDds(encodedData, offset, len)) {
             loadDds(encodedData, offset, len);
             return;
@@ -87,25 +90,35 @@ public class Gdx2DPixmap implements Disposable {
             // blank transparent pixmap at the PNG's true dimensions (from the
             // IHDR) so atlas region coordinates stay valid — the art is just
             // missing, not garbled, and startup can continue to the menu.
-            failureReason = "stb_image failed to decode " + len + " bytes";
-            int w = pngUint(encodedData, offset + 16);
-            int h = pngUint(encodedData, offset + 20);
-            if (w <= 0 || w > 8192 || h <= 0 || h > 8192) {
-                w = 4;
-                h = 4;
-            }
-            width = w;
-            height = h;
+            PngHeader header = PngHeader.parse(encodedData, offset, len);
+            failureReason = "stb_image failed to decode " + len + " bytes"
+                    + (header == null ? "; invalid PNG header, using 4x4"
+                    : "; bounded PNG fallback");
+            width = header == null ? 4 : header.width;
+            height = header == null ? 4 : header.height;
             format = GDX2D_FORMAT_RGBA8888;
-            allocatePixels(width * height * 4);
+            int fallbackBytes = header == null ? 64 : header.rgbaBytes;
+            try {
+                allocatePixels(fallbackBytes);
+            } catch (OutOfMemoryError exhausted) {
+                width = 4;
+                height = 4;
+                allocatePixels(64);
+            }
             return;
         }
-        width = dims[0];
-        height = dims[1];
-        format = GDX2D_FORMAT_RGBA8888;
-        allocatePixels(width * height * 4);
-        memcpy(Buffers.addr(pixelPtr, 0), decoded, width * height * 4);
-        imgFree(decoded);
+        try {
+            width = dims[0];
+            height = dims[1];
+            int pixelBytes = PngHeader.checkedRgbaBytes(width, height);
+            format = GDX2D_FORMAT_RGBA8888;
+            allocatePixels(pixelBytes);
+            memcpy(Buffers.addr(pixelPtr, 0), decoded, pixelBytes);
+        } catch (IllegalArgumentException invalidDimensions) {
+            throw new IOException("Invalid decoded image dimensions", invalidDimensions);
+        } finally {
+            imgFree(decoded);
+        }
     }
 
     public Gdx2DPixmap(InputStream in, int requestedFormat) throws IOException {
@@ -120,21 +133,12 @@ public class Gdx2DPixmap implements Disposable {
         this.width = width;
         this.height = height;
         this.format = GDX2D_FORMAT_RGBA8888;
-        allocatePixels(width * height * 4);
+        allocatePixels(PngHeader.checkedRgbaBytes(width, height));
     }
 
     public Gdx2DPixmap(ByteBuffer pixelBuffer, long[] nativeData) {
         throw new UnsupportedOperationException(
                 "native-wrapping ctor unused on this backend");
-    }
-
-    /** Big-endian uint32 at {@code p} (PNG IHDR width/height); 0 if out of range. */
-    private static int pngUint(byte[] d, int p) {
-        if (p < 0 || p + 4 > d.length) {
-            return 0;
-        }
-        return ((d[p] & 0xff) << 24) | ((d[p + 1] & 0xff) << 16)
-                | ((d[p + 2] & 0xff) << 8) | (d[p + 3] & 0xff);
     }
 
     private static byte[] readAll(InputStream in) throws IOException {

@@ -102,7 +102,7 @@ deploy-assets:
 	$(PY) tools/deploy_assets.py --src $(WORK)/assets_vita \
 	  --host $(VITA_IP) --dest ux0:/data/stsvita/assets
 
-# Host-side tests use synthetic fixtures and a pure-Java timing helper;
+# Host-side tests use synthetic fixtures and pure-Java helpers;
 # they need Python 3 and JDK 17+, but no game jar, VitaSDK or device.
 test:
 	$(PY) -m unittest discover -s tools -p 'test_*.py' -v
@@ -113,9 +113,12 @@ test:
 	    backend/src/main/java/com/stsvita/backend/FramePacingStats.java \
 	    backend/src/test/java/com/stsvita/backend/FramePacingStatsTest.java \
 	    backend/src/main/java/com/stsvita/backend/FrameTraceBuffer.java \
-	    backend/src/test/java/com/stsvita/backend/FrameTraceBufferTest.java; \
+	    backend/src/test/java/com/stsvita/backend/FrameTraceBufferTest.java \
+	    backend/stubs/src/main/java/com/badlogic/gdx/graphics/g2d/PngHeader.java \
+	    backend/src/test/java/com/stsvita/backend/PngHeaderTest.java; \
 	  java -cp build/frame-pacing-test com.stsvita.backend.FramePacingStatsTest; \
-	  java -cp build/frame-pacing-test com.stsvita.backend.FrameTraceBufferTest
+	  java -cp build/frame-pacing-test com.stsvita.backend.FrameTraceBufferTest; \
+	  java -cp build/frame-pacing-test com.stsvita.backend.PngHeaderTest
 	@set -eu; \
 	  mkdir -p build; \
 	  $(CC) -std=c11 -Wall -Wextra -Werror \

@@ -67,8 +67,18 @@ void *stsv_img_load(const void *data, int32_t len, int32_t *outDims) {
             void *m = malloc(t);
             if (m) { free(m); probe = t; break; }
         }
+        const unsigned char *src = (const unsigned char *) data;
+        unsigned int b0 = src != NULL && len > 0 ? src[0] : 0;
+        unsigned int b1 = src != NULL && len > 1 ? src[1] : 0;
+        unsigned int b2 = src != NULL && len > 2 ? src[2] : 0;
+        unsigned int b3 = src != NULL && len > 3 ? src[3] : 0;
+        unsigned int b4 = src != NULL && len > 4 ? src[4] : 0;
+        unsigned int b5 = src != NULL && len > 5 ? src[5] : 0;
+        unsigned int b6 = src != NULL && len > 6 ? src[6] : 0;
+        unsigned int b7 = src != NULL && len > 7 ? src[7] : 0;
         fprintf(stderr,
-            "[DIAG stb] decode FAILED reason=%s | heap arena=%dMB used=%dMB free=%dMB largestmalloc=%dMB\n",
+            "[DIAG stb] decode FAILED path=%s len=%d head=%02x%02x%02x%02x%02x%02x%02x%02x reason=%s | heap arena=%dMB used=%dMB free=%dMB largestmalloc=%dMB\n",
+            stsv_tex_last_path(), (int) len, b0, b1, b2, b3, b4, b5, b6, b7,
             stbi_failure_reason(), mi.arena >> 20, mi.uordblks >> 20,
             mi.fordblks >> 20, (int) (probe >> 20));
 #if defined(__vita__) || defined(VITA)

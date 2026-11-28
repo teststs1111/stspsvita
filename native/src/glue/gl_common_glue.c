@@ -5,6 +5,7 @@
 #include "stsv_reserve_fallback.h"
 #include "stsv_legacy_pool_diag.h"
 #include "stsv_buffer_diag.h"
+#include "stsv_misc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +38,10 @@ void stsv_tex_note_path(const void *utf8, int32_t len) {
         stsv_city_layer_load_diag();
     }
 #endif
+}
+
+const char *stsv_tex_last_path(void) {
+    return stsv_tex_path;
 }
 
 /* Per-frame runtime stb_dxt compression + glTexImage upload time, polled by

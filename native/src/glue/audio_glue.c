@@ -14,9 +14,24 @@
 static ALCdevice *g_device;
 static ALCcontext *g_context;
 static int g_ready;
+static char g_last_sound_path[192] = "?";
 
 #define STSV_SOURCE_POOL 30
 static ALuint g_sources[STSV_SOURCE_POOL];
+
+void stsv_sound_note_path(const void *path_utf8, int32_t len) {
+    if (path_utf8 == NULL || len <= 0) {
+        g_last_sound_path[0] = '?';
+        g_last_sound_path[1] = '\0';
+        return;
+    }
+    size_t n = (size_t) len;
+    if (n >= sizeof(g_last_sound_path)) {
+        n = sizeof(g_last_sound_path) - 1;
+    }
+    memcpy(g_last_sound_path, path_utf8, n);
+    g_last_sound_path[n] = '\0';
+}
 
 /* Software loudness boost (19/10 = 1.9x), applied to decoded PCM with
  * saturation. The Vita speaker is quiet at StS's mix levels, but any AL
@@ -120,6 +135,8 @@ static int stsv_load_wav(const unsigned char *d, int len) {
     /* Boost into a copy: pcm points into the caller's (Java-owned) bytes. */
     short *boosted = (short *) malloc(pcm_len);
     if (boosted == NULL) {
+        fprintf(stderr, "[audio] wav pcm malloc FAILED path=%s bytes=%u\n",
+                g_last_sound_path, pcm_len);
         return 0;
     }
     memcpy(boosted, pcm, pcm_len);
@@ -146,8 +163,8 @@ int stsv_sound_load(const void *data, int len) {
     OggVorbis_File vf;
     int ov_err = ov_open_callbacks(&mem, &vf, NULL, 0, cbs);
     if (ov_err != 0) {
-        fprintf(stderr, "[audio] ov_open_callbacks failed err=%d (%d bytes, first=%02x%02x%02x%02x)\n",
-                ov_err, len,
+        fprintf(stderr, "[audio] ov_open_callbacks failed path=%s err=%d (%d bytes, first=%02x%02x%02x%02x)\n",
+                g_last_sound_path, ov_err, len,
                 (unsigned char) ((const char *) data)[0],
                 (unsigned char) ((const char *) data)[1],
                 (unsigned char) ((const char *) data)[2],
@@ -171,8 +188,8 @@ int stsv_sound_load(const void *data, int len) {
     }
     char *pcm = (char *) malloc(cap);
     if (pcm == NULL) {
-        fprintf(stderr, "[audio] sound pcm malloc FAILED (%u bytes)\n",
-                (unsigned) cap);
+        fprintf(stderr, "[audio] sound pcm malloc FAILED path=%s (%u bytes)\n",
+                g_last_sound_path, (unsigned) cap);
         ov_clear(&vf);
         return 0;
     }
@@ -181,7 +198,13 @@ int stsv_sound_load(const void *data, int len) {
         if (size + 4096 > cap) {
             cap *= 2;
             char *grown = (char *) realloc(pcm, cap);
-            if (grown == NULL) { free(pcm); ov_clear(&vf); return 0; }
+            if (grown == NULL) {
+                fprintf(stderr, "[audio] sound pcm realloc FAILED path=%s (%u bytes)\n",
+                        g_last_sound_path, (unsigned) cap);
+                free(pcm);
+                ov_clear(&vf);
+                return 0;
+            }
             pcm = grown;
         }
         long n = ov_read(&vf, pcm + size, 4096, 0, 2, 1, &bitstream); /* 16-bit LE signed */

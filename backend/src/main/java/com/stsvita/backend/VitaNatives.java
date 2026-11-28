@@ -84,6 +84,8 @@ public final class VitaNatives {
         System.out.flush();
         byte[] utf8 = label.getBytes();
         nTransitionDiag(org.teavm.interop.Address.ofData(utf8), utf8.length);
+        com.badlogic.gdx.graphics.g2d.Gdx2DPixmap.dumpStats("transition " + label);
+        VitaFileHandle.dumpImageCacheStats(label);
     }
 
     /* --- on-screen keyboard (glue/ime_glue.c; host stubs report failure) --- */

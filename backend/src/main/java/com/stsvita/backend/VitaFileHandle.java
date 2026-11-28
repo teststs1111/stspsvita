@@ -153,6 +153,14 @@ public class VitaFileHandle extends FileHandle {
         return bytes;
     }
 
+    /** Snapshot the bounded image read-back cache at a transition boundary. */
+    public static void dumpImageCacheStats(String label) {
+        System.out.println("[DIAG filecache] boundary=" + label
+                + " entries=" + imageCache.size()
+                + " bytes=" + imageCacheBytes
+                + " budget=" + IMAGE_CACHE_BUDGET);
+    }
+
     /**
      * Don't load what the guard will drop: when no vitaGL
      * pool (nor the bounded spill) can admit a texture of this size, the
