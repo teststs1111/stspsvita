@@ -993,7 +993,7 @@ Artifact note: the previously referenced `native-callsite-disassembly` artifact 
 
 ## 2026-11-28 — CJK font lifetime reduction and music heap attribution
 
-Implementation branch remains `optimization/baseline-profiling`; code head for this work is `ba50aa3c8aa33d6c6c4451e68e8abd5a282b531c` (following the font-pipeline commit `b7080f0c466b942f33baab43c65548b277297934), with executable-mode correction `d23ce2af6315fb1bed1e4645518b87e7f87d8eab). No other branch or repository was changed.
+Implementation branch remains `optimization/baseline-profiling`; code head for this work is `ba50aa3c8aa33d6c6c4451e68e8abd5a282b531c` (following the font-pipeline commit `b7080f0c466b942f33baab43c65548b277297934`, with executable-mode correction `d23ce2af6315fb1bed1e4645518b87e7f87d8eab`). No other branch or repository was changed.
 
 ### Upstream comparison
 
