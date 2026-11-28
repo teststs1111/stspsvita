@@ -10,6 +10,7 @@
 STS_DIR       ?=
 LANGS         ?= eng,jpn
 AUDIO_KBPS    ?= 32
+SUBSET_CJK_FONTS ?= 1
 WORK          := work
 PY            := python3
 BUNDLE_ASSETS ?= ON
@@ -32,7 +33,7 @@ extract: verify
 	$(PY) pipeline/extract.py --sts-dir "$(STS_DIR)" --work $(WORK)
 
 assets: extract
-	$(PY) pipeline/assets.py --work $(WORK) --langs $(LANGS) --audio-kbps $(AUDIO_KBPS)
+	$(PY) pipeline/assets.py --work $(WORK) --langs $(LANGS) --audio-kbps $(AUDIO_KBPS) $(if $(filter 0 OFF false,$(SUBSET_CJK_FONTS)),--no-subset-cjk-fonts,)
 
 # LiveArea bubble icon + background + start gate, derived from the game files.
 livearea: assets

@@ -99,6 +99,101 @@ def run_audio_jobs(jobs: list[tuple[Path, Path]], kbps: int,
         return [r for r in ex.map(one, jobs) if r is not None]
 
 
+
+# The game loads the full font file into a native malloc allocation for each
+# FreeType face. Keep the glyphs referenced by the selected localization, not
+# the unused remainder of the CJK font. Japanese has a second text directory.
+CJK_TEXT_DIRS = {
+    "zhs": ("zhs",),
+    "zht": ("zht",),
+    "jpn": ("jpn", "jpn2"),
+    "kor": ("kor",),
+}
+
+
+def font_chars(src_root: Path, font_dir: str) -> set[int]:
+    chars = set(range(0x20, 0x7f))
+    files_seen = 0
+    for lang in CJK_TEXT_DIRS[font_dir]:
+        root = src_root / "localization" / lang
+        if not root.is_dir():
+            continue
+        for path in sorted(root.rglob("*")):
+            if path.is_file():
+                chars.update(ord(c) for c in path.read_text(
+                    encoding="utf-8", errors="replace"))
+                files_seen += 1
+    if files_seen == 0 or not any(codepoint >= 0x80 for codepoint in chars):
+        raise RuntimeError(
+            f"no non-ASCII localization text found for CJK font {font_dir}")
+    return chars
+
+
+def subset_cjk_fonts(src_root: Path, dst_root: Path,
+                     font_dirs: set[str]) -> tuple[int, int]:
+    """Subset selected CJK fonts while preserving glyph outlines and layout."""
+    if not font_dirs:
+        return 0, 0
+    try:
+        from fontTools import subset
+        from fontTools.ttLib import TTFont
+    except ImportError:
+        sys.exit(
+            "error: CJK font subsetting needs fontTools; install "
+            "python3-fonttools or pass --no-subset-cjk-fonts")
+
+    before = after = 0
+    for font_dir in sorted(font_dirs):
+        font_paths = sorted(
+            path for path in (dst_root / "font" / font_dir).glob("*")
+            if path.is_file() and path.suffix.lower() in {".ttf", ".otf"})
+        if not font_paths:
+            continue
+        try:
+            chars = font_chars(src_root, font_dir)
+        except (OSError, RuntimeError) as exc:
+            size = sum(path.stat().st_size for path in font_paths)
+            before += size
+            after += size
+            print(f"WARNING: {exc}; keeping full fonts in font/{font_dir}")
+            continue
+
+        for path in font_paths:
+            original_size = path.stat().st_size
+            before += original_size
+            temp = path.with_name(path.name + ".stsvita-tmp")
+            font = None
+            try:
+                font = TTFont(path, recalcTimestamp=False)
+                options = subset.Options()
+                options.layout_features = ["*"]
+                options.name_IDs = ["*"]
+                options.notdef_outline = True
+                subsetter = subset.Subsetter(options=options)
+                subsetter.populate(unicodes=chars)
+                subsetter.subset(font)
+                font.save(temp)
+                font.close()
+                font = None
+                subset_size = temp.stat().st_size
+                if subset_size < original_size:
+                    temp.replace(path)
+                    after += subset_size
+                else:
+                    temp.unlink(missing_ok=True)
+                    after += original_size
+            except Exception as exc:
+                if font is not None:
+                    try:
+                        font.close()
+                    except Exception:
+                        pass
+                temp.unlink(missing_ok=True)
+                after += original_size
+                print(f"WARNING: could not subset {path}: {exc}; keeping original")
+    return before, after
+
+
 def build_dds_encoder(work: Path) -> Path:
     exe = work / "tools" / "ddsenc"
     src = Path("tools/ddsenc.c")
@@ -354,6 +449,8 @@ def main() -> int:
                          "(default: 32, resampled to 24kHz; 48 = higher fidelity; 0 = copy through)")
     ap.add_argument("--no-dds", action="store_true",
                     help="do not generate DXT-compressed .dds siblings")
+    ap.add_argument("--no-subset-cjk-fonts", action="store_true",
+                    help="keep full CJK fonts instead of subsetting to localization characters")
     ap.add_argument("--jobs", type=int, default=8)
     args = ap.parse_args()
 
@@ -407,6 +504,11 @@ def main() -> int:
         else:
             shutil.copy2(src, dst)
         copied += 1
+
+    fonts_before = fonts_after = 0
+    if not args.no_subset_cjk_fonts:
+        fonts_before, fonts_after = subset_cjk_fonts(
+            src_root, dst_root, CJK_FONT_DIRS & langs)
 
     audio_failed = []
     if audio_jobs:
@@ -471,6 +573,10 @@ def main() -> int:
     print(f"assets: {copied} files -> {dst_root} ({tree_mb(dst_root):.1f} MB, "
           f"was {tree_mb(src_root):.1f} MB); "
           f"dropped {dropped} font files for languages not in {sorted(langs)}")
+    if fonts_before:
+        print(f"fonts: CJK subset {fonts_before / 1048576:.1f} MB -> "
+              f"{fonts_after / 1048576:.1f} MB "
+              f"({(fonts_before - fonts_after) / 1048576:.1f} MB saved)")
     if not args.no_dds:
         print(f"dds: encoded {dds_encoded} (+{dds_half} half-res, "
               f"+{dds_quarter} quarter-res), "
@@ -486,6 +592,9 @@ def main() -> int:
         "languages": sorted(langs),
         "audio_kbps": args.audio_kbps,
         "audio_converted": len(audio_jobs),
+        "cjk_font_subset": not args.no_subset_cjk_fonts and bool(CJK_FONT_DIRS & langs),
+        "cjk_font_bytes_before": fonts_before,
+        "cjk_font_bytes_after": fonts_after,
         "dds": not args.no_dds,
         "dds_quarter_res_paths": list(QUARTER_RES_FORCE_PATHS),
     }

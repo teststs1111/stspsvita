@@ -36,6 +36,7 @@ VitaDB, forums, Discord, or mirrors.
 - JDK 17 or newer.
 - Gradle.
 - CMake, Make, Python 3, GCC.
+- Python `fontTools` (`python3-fonttools`), required for CJK font subsetting when retaining Japanese, Chinese, or Korean.
 - ImageMagick 7, providing `magick`.
 - `ffmpeg`, required unless you build with `--audio-kbps 0`.
 
@@ -54,7 +55,7 @@ Open Ubuntu, then install host build tools:
 ```sh
 sudo apt update
 sudo apt install -y \
-  build-essential git make cmake python3 \
+  build-essential git make cmake python3 python3-fonttools \
   openjdk-17-jdk imagemagick ffmpeg \
   unzip zip wget ca-certificates
 ```
@@ -99,6 +100,8 @@ Then restart WSL:
 ```powershell
 wsl --shutdown
 ```
+
+By default, selected CJK fonts are subset to the Unicode characters found in the matching localization files (Japanese includes both `jpn` and `jpn2`). Retained glyph outlines and layout features are preserved, while unused font data is removed before the font is copied into native memory at runtime. If custom content uses additional CJK characters that are not in the game's localization files, build with `--no-subset-cjk-fonts` to keep the original full fonts.
 
 ## VitaSDK Setup
 

@@ -7,6 +7,7 @@ cd "$ROOT"
 STS_INPUT=
 LANGS=eng,jpn
 AUDIO_KBPS=32
+SUBSET_CJK_FONTS=1
 INCREMENTAL=0
 ALLOW_UNSUPPORTED=0
 
@@ -20,6 +21,7 @@ Build a clean, validated full VPK, slim VPK, external asset tree, and manifest.
 Options:
   --langs <list>       Comma-separated game languages to retain (default: eng,jpn)
   --audio-kbps <rate>  Re-encode OGG audio (default: 32 at 24kHz; 48 for higher fidelity; 0 copies unchanged)
+  --no-subset-cjk-fonts Keep full CJK font files (for custom text outside localization)
   --incremental        Reuse assets/generated C and rebuild only the slim VPK
   --allow-unsupported-input
                        Contributor-only override for an unknown jar fingerprint
@@ -52,6 +54,10 @@ while (($#)); do
             (($# >= 2)) || die "--audio-kbps needs a non-negative integer"
             AUDIO_KBPS=$2
             shift 2
+            ;;
+        --no-subset-cjk-fonts)
+            SUBSET_CJK_FONTS=0
+            shift
             ;;
         --incremental)
             INCREMENTAL=1
@@ -101,8 +107,12 @@ gradle --version >/dev/null || die "Gradle is installed but could not start"
 cmake --version >/dev/null || die "CMake is installed but could not start"
 magick -version >/dev/null || die "ImageMagick is installed but could not start"
 arm-vita-eabi-gcc --version >/dev/null || die "VitaSDK compiler could not start"
+if ((SUBSET_CJK_FONTS)) && [[ ",${LANGS//[[:space:]]/}," =~ ,(zhs|zht|jpn|kor), ]]; then
+    python3 -c 'from fontTools import subset; from fontTools.ttLib import TTFont' >/dev/null 2>&1 || \
+        die "fontTools is required for CJK font subsetting; install python3-fonttools or pass --no-subset-cjk-fonts"
+fi
 
-MAKE_ARGS=("STS_DIR=$STS_INPUT" "LANGS=$LANGS" "AUDIO_KBPS=$AUDIO_KBPS")
+MAKE_ARGS=("STS_DIR=$STS_INPUT" "LANGS=$LANGS" "AUDIO_KBPS=$AUDIO_KBPS" "SUBSET_CJK_FONTS=$SUBSET_CJK_FONTS")
 if ((ALLOW_UNSUPPORTED)); then
     MAKE_ARGS+=("ALLOW_UNSUPPORTED=1")
 fi
