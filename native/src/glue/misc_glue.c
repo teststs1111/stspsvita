@@ -60,13 +60,10 @@ void *stsv_img_load(const void *data, int32_t len, int32_t *outDims) {
         outDims[0] = w;
         outDims[1] = h;
     } else {
+        /* Do not malloc-probe here: on a nearly exhausted Vita heap that
+         * can grow/fragment the arena and perturb the failure being diagnosed.
+         * keepcost is a passive top-chunk snapshot, not a largest-block claim. */
         struct mallinfo mi = mallinfo();
-        /* largest contiguous block we can still grab */
-        size_t probe = 0;
-        for (size_t t = 64u << 20; t >= (1u << 20); t >>= 1) {
-            void *m = malloc(t);
-            if (m) { free(m); probe = t; break; }
-        }
         const unsigned char *src = (const unsigned char *) data;
         unsigned int b0 = src != NULL && len > 0 ? src[0] : 0;
         unsigned int b1 = src != NULL && len > 1 ? src[1] : 0;
@@ -77,10 +74,10 @@ void *stsv_img_load(const void *data, int32_t len, int32_t *outDims) {
         unsigned int b6 = src != NULL && len > 6 ? src[6] : 0;
         unsigned int b7 = src != NULL && len > 7 ? src[7] : 0;
         fprintf(stderr,
-            "[DIAG stb] decode FAILED path=%s len=%d head=%02x%02x%02x%02x%02x%02x%02x%02x reason=%s | heap arena=%dMB used=%dMB free=%dMB largestmalloc=%dMB\n",
+            "[DIAG stb] decode FAILED path=%s len=%d head=%02x%02x%02x%02x%02x%02x%02x%02x reason=%s | heap arena=%dMB used=%dMB free=%dMB topfree=%luKB\n",
             stsv_tex_last_path(), (int) len, b0, b1, b2, b3, b4, b5, b6, b7,
             stbi_failure_reason(), mi.arena >> 20, mi.uordblks >> 20,
-            mi.fordblks >> 20, (int) (probe >> 20));
+            mi.fordblks >> 20, (unsigned long) (mi.keepcost >> 10));
 #if defined(__vita__) || defined(VITA)
         fprintf(stderr,
             "[DIAG vgl] VRAM used=%dMB/%dMB  RAM used=%dMB/%dMB  PHYCONT used=%dMB/%dMB  EXTERNAL(newlib) used=%dMB\n",
