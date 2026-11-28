@@ -10,14 +10,24 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include "stsv_audio_diag.h"
 
 static ALCdevice *g_device;
 static ALCcontext *g_context;
 static int g_ready;
 static char g_last_sound_path[192] = "?";
+static stsv_audio_tracker g_sfx_tracker;
 
 #define STSV_SOURCE_POOL 30
 static ALuint g_sources[STSV_SOURCE_POOL];
+
+static void stsv_track_sound_buffer(ALuint buffer) {
+    if (buffer == 0) return;
+    ALint bytes = 0;
+    alGetBufferi(buffer, AL_SIZE, &bytes);
+    stsv_audio_tracker_add(&g_sfx_tracker, (uint32_t) buffer,
+                           bytes > 0 ? (uint32_t) bytes : 0);
+}
 
 void stsv_sound_note_path(const void *path_utf8, int32_t len) {
     if (path_utf8 == NULL || len <= 0) {
@@ -145,6 +155,7 @@ static int stsv_load_wav(const unsigned char *d, int len) {
     alGenBuffers(1, &buffer);
     alBufferData(buffer, channels == 1 ? AL_FORMAT_MONO16 : AL_FORMAT_STEREO16,
                  boosted, (ALsizei) pcm_len, (ALsizei) rate);
+    stsv_track_sound_buffer(buffer);
     free(boosted);
     return (int) buffer;
 }
@@ -217,6 +228,7 @@ int stsv_sound_load(const void *data, int len) {
     ALuint buffer = 0;
     alGenBuffers(1, &buffer);
     alBufferData(buffer, format, pcm, (ALsizei) size, rate);
+    stsv_track_sound_buffer(buffer);
     free(pcm);
     return (int) buffer;
 }
@@ -224,6 +236,7 @@ int stsv_sound_load(const void *data, int len) {
 void stsv_sound_free(int buffer) {
     if (!g_ready || buffer == 0) return;
     ALuint b = (ALuint) buffer;
+    stsv_audio_tracker_remove(&g_sfx_tracker, (uint32_t) b);
     /* stop any source still bound to it, then delete */
     for (int i = 0; i < STSV_SOURCE_POOL; i++) {
         ALint bound = 0;
@@ -458,4 +471,21 @@ void stsv_music_free(int64_t handle) {
     ov_clear(&m->vf);
     free(m->ogg);
     free(m);
+}
+
+/* Snapshot native SFX buffer ownership only at explicit transition markers. */
+void stsv_audio_diag(const void *label_utf8, int32_t len) {
+    int label_len = len > 0 ? (len > 96 ? 96 : len) : 0;
+    const char *label = label_utf8 != NULL ? (const char *) label_utf8 : "";
+    fprintf(stderr,
+            "[DIAG audio] boundary=%.*s sfx_live=%u sfx_bytes=%luKB "
+            "sfx_peak=%luKB loaded=%u freed=%u untracked=%u "
+            "duplicate_adds=%u unmatched_frees=%u last_sound=%s\n",
+            label_len, label,
+            g_sfx_tracker.live_count,
+            (unsigned long) (g_sfx_tracker.live_bytes >> 10),
+            (unsigned long) (g_sfx_tracker.peak_bytes >> 10),
+            g_sfx_tracker.total_loaded, g_sfx_tracker.total_freed,
+            g_sfx_tracker.untracked, g_sfx_tracker.duplicate_adds,
+            g_sfx_tracker.unmatched_frees, g_last_sound_path);
 }

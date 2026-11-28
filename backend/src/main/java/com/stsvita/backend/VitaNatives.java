@@ -78,12 +78,16 @@ public final class VitaNatives {
     @Import(name = "stsv_transition_diag")
     private static native void nTransitionDiag(org.teavm.interop.Address utf8, int len);
 
+    @Import(name = "stsv_audio_diag")
+    private static native void nAudioDiag(org.teavm.interop.Address utf8, int len);
+
     /** Crash-safe Act-transition marker with native pool/heap context. */
     public static void transitionDiag(String label) {
         // Preserve the ordinary INFO context before the native stderr marker.
         System.out.flush();
         byte[] utf8 = label.getBytes();
         nTransitionDiag(org.teavm.interop.Address.ofData(utf8), utf8.length);
+        nAudioDiag(org.teavm.interop.Address.ofData(utf8), utf8.length);
         com.badlogic.gdx.graphics.g2d.Gdx2DPixmap.dumpStats("transition " + label);
         VitaFileHandle.dumpImageCacheStats(label);
     }

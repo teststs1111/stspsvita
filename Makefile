@@ -137,8 +137,12 @@ test:
 	    -I native/src/glue native/tests/legacy_pool_diag_test.c \
 	    -o build/legacy-pool-diag-test; \
 	  build/legacy-pool-diag-test; \
+	  $(CC) -std=c11 -Wall -Wextra -Werror \
+	    -I native/src/glue native/tests/audio_diag_test.c \
+	    -o build/audio-diag-test; \
+	  build/audio-diag-test; \
 	  rm -f build/spill-tracker-test build/compressed-mip-diag-test \
-	    build/reserve-fallback-test build/legacy-pool-diag-test
+	    build/reserve-fallback-test build/legacy-pool-diag-test build/audio-diag-test
 
 # Reproducible clean. All game-derived and generated build trees are reset;
 # anything else under work/ is left alone.
