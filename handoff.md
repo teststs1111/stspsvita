@@ -1022,3 +1022,63 @@ Upstream `mmrmagno/stspsvita` `main` remains `173e9a9fa57433bd3cc9d882ae0b60bd57
 ### Next concrete task
 
 Use the user's existing local legal build inputs to run the full asset pipeline and record `cjk_font_bytes_before/after`; verify Japanese title/card/event text before treating the font reduction as device-validated. On the next matching-build Vita log, correlate `music-open heap_delta`, `music-free heap_delta`, `music_live/opened/freed`, SFX `sfx_live/sfx_bytes`, and the path-tagged PCM/PNG failures. Preserve the matching-build callsite-disassembly artifact; the previously referenced artifact ID `14478524832` was unavailable. Do not change audio quality, GL pools, or texture dimensions without those measurements.
+
+
+## 2026-11-29 — GL1 legacy scratch attribution and measured pool reduction
+
+Work remained exclusively on `optimization/baseline-profiling`. Branch head at the start of this run was `f72520727bf60372fd2c05609b4edde8cd55364b`; the code/test commits from this run are `6dfe81c535e62fbac0f154fde48d65330c87491a` (new config header), `b9ae61569f88abd9a9512c38ff77e6fca5e6894b` (Vita init uses the measured budget), and `69a1efbe4ceeabe0f05ec6e65dc86d792a00bba5` (host regression guard). The final handoff update is committed after those changes. No other repository or branch was modified.
+
+### Exact 8 MiB reserve attribution
+
+The Vita build log for run `44410431622` confirms the linked package is vitaGL `0.0.0.r1488.g2bdbe89-1`; the matching public source revision is `2bdbe895ddc6a7e410a9ea55a8f53d8173c61ad8`.
+
+At that exact vitaGL revision:
+
+- `source/gxm.c`'s `scene_reset()` obtains `legacy_pool_size` bytes with `gpu_alloc_mapped_temp()`.
+- `source/ffp.c` uses that buffer for GL1 immediate-mode vertex scratch: `glBegin` starts the scene, `glVertex` advances the write pointer, and `glEnd` consumes the emitted vertices.
+- `source/utils/gpu_utils.h` routes `gpu_alloc_mapped_temp()` through `vgl_reserve_data_pool()` when the circular pool is enabled. The overflow path allocates mapped memory and defers its release; this is a temporary allocation/lifetime path, not proof of a leak.
+- `vglInitExtended()`'s first argument is this legacy GL1 scratch budget, not a texture-resolution or image-quality setting.
+
+This resolves the large reserve mismatch for the 2026-11-28 device log. The repeated `size=8388608 caller=0x81550a43` entries are the `scene_reset()` legacy scratch reservation, not `glBufferData` or `glBufferSubData`. The existing `stsv_legacy_pool_is_scene_reset_caller()` range check in `native/src/glue/gl_common_glue.c` identifies that callsite and records the returned base only for the configured legacy-pool size. The separately logged GL buffer operations around the first City draw are only 80-byte and 12-byte requests.
+
+The old `native-callsite-disassembly` artifact `14478524832` has expired, so its `reserve-callers.txt` and draw-caller disassembly were not available. The previous `0x8158dda3` attribution belongs to a different build and is not used to interpret this log. The current `0x81550a43` attribution is grounded by the runtime scene-reset range guard and the legacy-pool base update.
+
+### Device-log evidence and justified change
+
+In `stsvita(4).log`:
+
+- The legacy scratch pool was configured as 8,388,608 bytes. Its tracked high-water was only **384 bytes** across **95,432 valid frame samples**, with **zero overrun frames**.
+- At `city-first-draw`, `legacy_base` changed from circular-pool address `0x70547020` to `0x90214500`, while `legacy_size=8388608`, `legacy_reserved=8388608`, and `legacy_used=0`. The address is outside the logged circular-pool range. At the same boundary, newlib arena grew from 226,388 KB to 234,584 KB (+8,196 KB) and `uordblks` grew from 223,210 KB to 231,514 KB (+8,304 KB). This is strong evidence that an 8 MiB scene-reset scratch request spilled into external/newlib memory even though the tracked scratch high-water was only 384 bytes. It is a large transient allocation; the log does not prove that this allocation itself leaked.
+- Across the City layer/transition window, VGL RAM-pool free space also fell from 10,392 KB to 3,992 KB. This is a separate texture/resource-pressure signal and is not attributed to the legacy scratch request.
+- At the Act 1 completion snapshot, newlib free space was about 2,204 KB. The final 7,862,828-byte sound PCM allocation failed, and a preceding stb decode reported `bad png sig`. The old log has no native PCM path or PNG path/first-byte attribution, so neither failure is assigned a root cause here.
+
+The 384-byte measured high-water leaves more than 2,700x headroom in a 1 MiB budget. The code now defines a 1 MiB legacy scratch budget in `native/src/glue/stsv_memory_config.h`, with a compile-time 1,024x measured-high-water floor. `native/src/main.c` passes that value to `vglInitExtended()`. The old comment that counted the 8 MiB scratch reservation as a separate memory pool was corrected: this scratch is carved from the existing circular pool. `native/tests/legacy_pool_diag_test.c` now guards the configured budget against the measured high-water. No texture, resolution, audio, font, asset, or gameplay behavior was changed; only the unused GL1 immediate-mode scratch capacity was reduced.
+
+### PNG path review
+
+The current `PngHeader.parse()` in `backend/stubs/src/main/java/com/badlogic/gdx/graphics/g2d/PngHeader.java` checks the complete PNG signature, 13-byte IHDR length, and IHDR chunk type before reading dimensions. It reads dimensions as unsigned 32-bit values, rejects zero and values above 8192, uses long arithmetic for RGBA area/byte overflow, and limits the transparent fallback allocation to 16 MiB. `Gdx2DPixmap` invokes this parser only after stb decode fails; an invalid signature selects the 4x4/64-byte fallback, not the 16 MiB path. `PngHeaderTest` covers bad signatures, truncated headers, invalid IHDR, zero/oversized dimensions, unsigned overflow, area overflow, and the fallback byte limit.
+
+The native failure is from `stbi_load_from_memory()`; `VitaFileHandle.readBytes()` tags image paths, and current `misc_glue.c` failure diagnostics report path plus the first eight input bytes. The older log predates that path/head diagnostic. The bad-signature failure therefore does not explain the 7.86 MiB PCM allocation. The successful stb-decode path still validates decoded dimensions after stb returns; no oversized valid PNG is evidenced in this log, so no speculative global PNG size cap was added.
+
+### Audio attribution still open
+
+Current branch `audio_glue.c` already has passive music-open/free heap deltas, live/opened/freed music counts, and path-tagged SFX PCM allocation failures. The old `stsvita(4).log` predates those diagnostics. The 991,936-byte allocation failure and the Java-side `newSound FAILED` naming `STS_BossVictoryStinger_1_v3_SFX.ogg` are a likely nearby correlation, but the final 7,862,828-byte failure remains unassigned to a sound path. Do not conflate the two failures or change bitrate/sample-rate until the same-build log identifies the exact asset and source format.
+
+### Upstream comparison
+
+Upstream `mmrmagno/stspsvita` `main` is now `fe544133a3c0b94ac2549352a1503bea872adae3` (release 1.0.4), **9 commits / 14 changed files** ahead of the previously recorded `173e9a9fa57433bd3cc9d882ae0b60bd574f7569`.
+
+- **Deferred — path-based asynchronous SFX loading.** It avoids the Java byte-array path but still allocates decoded native PCM, and introduces worker/queue lifetime. It does not reduce the failing 7.86 MiB PCM requirement. Our current direct byte-array bridge already avoids the redundant ByteBuffer copy. No adoption.
+- **Deferred — asynchronous music open/prefill worker.** It can move file open and initial Vorbis prefill off the game thread, but retains the native decoder/PCM work and adds thread stack, synchronization, and shutdown/lifetime complexity. No evidence it fixes memory ownership; no adoption.
+- **Deferred — `RoomGc` threshold.** Upstream requests GC only in fights or below 32 MiB Java free memory. The old log's full GC increased Java free from roughly 53.7 MiB to 74.1 MiB while native newlib free remained near 2 MiB. This is not a native-heap fix and could delay Java cleanup; no adoption.
+- **Already present — 32 kbps / 24 kHz audio profile and CJK font subsetting.** Our branch already has the profile and localization-driven subset, plus explicit no-subset fallback and before/after metadata. No audio-quality or font behavior change this run.
+- **Already present / not a new memory fix — DDS conversion and bounded image read cache.** Upstream's `VitaFileHandle` additions are write-timing attribution, not a replacement image cache. NPOT padding and linker-segment changes were not adopted because they do not address the demonstrated legacy scratch over-reservation and can increase texture footprint or alter ELF layout. Save-backup and benchmark changes are unrelated.
+
+### Validation and remaining blocker
+
+- The targeted host C regression test for the legacy-pool diagnostic/config passed with `-std=c11 -Wall -Wextra -Werror`.
+- `native/src/main.c` passed a host syntax-only compile using minimal Vita API stubs. This is not a VitaSDK compile/link.
+- The current `.github/workflows/host-tests.yml` runs on pushes to `optimization/**` and includes `bash -n build.sh`, `./build.sh --help`, and `make test`. The last verified full host run, `46144782496`, passed on the parent code head `ba50aa3`. The current GitHub connector did not expose a push-run ID/status for commit `69a1efb`, so the new full host run is not claimed as passed. `build.sh` itself is unchanged since the previous successful run.
+- No VitaSDK compile/link or private VPK workflow was triggered for this change; no proprietary jar, game assets, or VPK were accessed or uploaded. The old VitaSDK build run `44410431622` confirms the vitaGL revision but predates the current source changes.
+
+**Next concrete task — physical Vita validation is now the only remaining evidence needed for this change.** Build the current `optimization/baseline-profiling` branch using the user's existing local legal inputs, then test from a fresh process through the Act 1 → Act 2 transition and continue a long session. Confirm the runtime reports `legacy_size=1048576`, `legacy_peak_used` remains comfortably below 1 MiB, `legacy_overrun_frames=0`, and the 8 MiB `scene_reset` reservation is reduced to 1 MiB without a new external fallback. Also capture the current `[DIAG audio]` music-open/free and SFX path/PCM records, plus `[DIAG stb]` PNG path/head if the failure recurs. Retrieve `ux0:data/stsvita/stsvita.log` before relaunching, since startup truncates it. If the legacy high-water approaches 1 MiB or any overrun occurs, revert the pool-size change before further gameplay testing.
