@@ -7,6 +7,8 @@
 #include <unistd.h>
 #include <stdio.h>
 
+#include "glue/stsv_memory_config.h"
+
 /* The newlib malloc heap holds TeaVM's Java heap (112MB, committed up front
  * by TEAVM_PSP virtualAlloc=malloc) + native malloc (stb decode + FreeType)
  * + the free space vitaGL falls back to for PER-DRAW vertex buffers.
@@ -74,13 +76,14 @@ int main(int argc, char **argv) {
      * overflow lands there instead of spilling into the malloc heap
      * (VGL_MEM_EXTERNAL) and colliding with stb decode buffers. Capacity:
      * CDRAM 100MB (separate from the 256MB RAM budget) + PHYCONT 20MB + a
-     * 64MB RAM pool + 8MB legacy = ~192MB, which with DXT5-compressed atlases
-     * holds StS's full texture set. */
+     * 64MB RAM pool. The GL1 immediate-mode scratch pool is carved from the
+     * existing circular pool, not an additional memory pool; its 1MB budget
+     * retains >2,700x the 384-byte Act-1 high-water measured on device. */
     /* vglInitExtended auto-grabs all available CDRAM + PHYCONT (no over-request
      * failure) and carves a RAM pool from the USER_RW left after the newlib
      * heap, leaving `ram_threshold` bytes free for GXM/stacks. Textures overflow
      * into that RAM pool instead of the malloc heap. */
-    GLboolean ok = vglInitExtended(8 * 1024 * 1024, 960, 544,
+    GLboolean ok = vglInitExtended(STSV_LEGACY_POOL_SIZE_BYTES, 960, 544,
                                    16 * 1024 * 1024, SCE_GXM_MULTISAMPLE_NONE);
     fprintf(stderr,
         "[boot] vglInitExtended -> %d | pools: VRAM=%dMB RAM=%dMB PHYCONT=%dMB\n",
