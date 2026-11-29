@@ -1,4 +1,5 @@
 #include "stsv_legacy_pool_diag.h"
+#include "stsv_memory_config.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -101,7 +102,15 @@ static void test_history_tracks_last_peak_and_overruns(void) {
     assert(history.overrun_frames == 1u);
 }
 
+static void test_config_keeps_measured_headroom(void) {
+    assert(STSV_LEGACY_POOL_SIZE_BYTES == (1u << 20));
+    assert(STSV_LEGACY_POOL_SIZE_BYTES
+            >= STSV_LEGACY_POOL_OBSERVED_PEAK_BYTES
+                    * STSV_LEGACY_POOL_HEADROOM_MULTIPLIER);
+}
+
 int main(void) {
+    test_config_keeps_measured_headroom();
     test_thumb_caller_range();
     test_usage_uses_furthest_pointer();
     test_exact_capacity_is_not_overrun();
