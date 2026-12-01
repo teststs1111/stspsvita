@@ -1119,7 +1119,7 @@ The already-reviewed upstream SFX path loader remains deferred: it queues a work
 ### Validation
 
 - Host Actions run **46261968463** completed successfully on this exact pre-change branch head `c4abcd75b702269d3205a3dbb7ffc783fb3db866`. All job steps passed: native audio glue syntax, `bash -n build.sh`, `./build.sh --help`, and `make test`. The test step passed 60 Python tests, Java frame-pacing/frame-trace/PNG-header tests, and native audio diagnostics; `make test` also compiles and runs `legacy_pool_diag_test.c`.
-- This run's only source change is failure-path logging in `native/src/glue/audio_glue.c`; the host workflow's native audio syntax check and full test suite will be rerun on the new commit.
+- Source commit `ceff05a1d633745c03a92dce00925c40d155e750` (`diag(audio): report PCM allocation context`) was validated by Host Actions run **46638817096** on the exact branch head. The job completed successfully: native audio glue syntax check, `bash -n build.sh`, `./build.sh --help`, and `make test` all passed. The test log reports 60 Python tests plus the Java frame-pacing, frame-trace, and PNG-header tests and the native helper-test target; `Makefile` confirms that target compiles/runs spill tracker, compressed mip diagnostics, reserve fallback, legacy pool diagnostics, and audio diagnostics. The CI run did not perform a VitaSDK compile/link.
 - No VitaSDK cloud build or VPK workflow was run because it would retrieve proprietary game inputs and generate a game-derived package. No proprietary jar, extracted assets, generated game assets, or VPK were requested, uploaded, or published.
 - No physical Vita test has been performed for the 1 MiB legacy scratch setting or the new failure metadata.
 
