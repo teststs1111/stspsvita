@@ -34,6 +34,40 @@ static long stsv_audio_heap_used_kb(void) {
 #endif
 }
 
+/* Called only on PCM allocation failure: snapshot allocator totals without
+ * probing or allocating while the heap is already under pressure. */
+static void stsv_audio_log_pcm_alloc_failure(
+        const char *operation, int ogg_bytes, size_t request_bytes,
+        size_t decoded_bytes, int channels, ALsizei rate,
+        ogg_int64_t pcm_frames) {
+    long arena_kb, used_kb, free_kb, topfree_kb;
+    int free_blocks;
+#if defined(__vita__) || defined(VITA)
+    struct mallinfo mi = mallinfo();
+    arena_kb = (long) mi.arena / 1024L;
+    used_kb = (long) mi.uordblks / 1024L;
+    free_kb = (long) mi.fordblks / 1024L;
+    topfree_kb = (long) mi.keepcost / 1024L;
+    free_blocks = (int) mi.ordblks;
+#else
+    struct mallinfo2 mi = mallinfo2();
+    arena_kb = (long) (mi.arena / 1024u);
+    used_kb = (long) (mi.uordblks / 1024u);
+    free_kb = (long) (mi.fordblks / 1024u);
+    topfree_kb = (long) (mi.keepcost / 1024u);
+    free_blocks = (int) mi.ordblks;
+#endif
+    fprintf(stderr,
+            "[audio] sound pcm %s FAILED path=%s ogg_bytes=%d "
+            "request=%lu decoded=%lu channels=%d rate=%d pcm_frames=%lld "
+            "heap_arena=%ldKB heap_used=%ldKB heap_free=%ldKB "
+            "topfree=%ldKB free_blocks=%d\n",
+            operation, g_last_sound_path, ogg_bytes,
+            (unsigned long) request_bytes, (unsigned long) decoded_bytes,
+            channels, (int) rate, (long long) pcm_frames,
+            arena_kb, used_kb, free_kb, topfree_kb, free_blocks);
+}
+
 static void stsv_track_sound_buffer(ALuint buffer) {
     if (buffer == 0) return;
     ALint bytes = 0;
@@ -212,8 +246,8 @@ int stsv_sound_load(const void *data, int len) {
     }
     char *pcm = (char *) malloc(cap);
     if (pcm == NULL) {
-        fprintf(stderr, "[audio] sound pcm malloc FAILED path=%s (%u bytes)\n",
-                g_last_sound_path, (unsigned) cap);
+        stsv_audio_log_pcm_alloc_failure(
+                "malloc", len, cap, 0, vi->channels, rate, total_pcm);
         ov_clear(&vf);
         return 0;
     }
@@ -223,8 +257,8 @@ int stsv_sound_load(const void *data, int len) {
             cap *= 2;
             char *grown = (char *) realloc(pcm, cap);
             if (grown == NULL) {
-                fprintf(stderr, "[audio] sound pcm realloc FAILED path=%s (%u bytes)\n",
-                        g_last_sound_path, (unsigned) cap);
+                stsv_audio_log_pcm_alloc_failure(
+                        "realloc", len, cap, size, vi->channels, rate, total_pcm);
                 free(pcm);
                 ov_clear(&vf);
                 return 0;

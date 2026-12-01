@@ -1082,3 +1082,47 @@ Upstream `mmrmagno/stspsvita` `main` is now `fe544133a3c0b94ac2549352a1503bea872
 - No VitaSDK compile/link or private VPK workflow was triggered for this change; no proprietary jar, game assets, or VPK were accessed or uploaded. The old VitaSDK build run `44410431622` confirms the vitaGL revision but predates the current source changes.
 
 **Next concrete task — physical Vita validation is now the only remaining evidence needed for this change.** Build the current `optimization/baseline-profiling` branch using the user's existing local legal inputs, then test from a fresh process through the Act 1 → Act 2 transition and continue a long session. Confirm the runtime reports `legacy_size=1048576`, `legacy_peak_used` remains comfortably below 1 MiB, `legacy_overrun_frames=0`, and the 8 MiB `scene_reset` reservation is reduced to 1 MiB without a new external fallback. Also capture the current `[DIAG audio]` music-open/free and SFX path/PCM records, plus `[DIAG stb]` PNG path/head if the failure recurs. Retrieve `ux0:data/stsvita/stsvita.log` before relaunching, since startup truncates it. If the legacy high-water approaches 1 MiB or any overrun occurs, revert the pool-size change before further gameplay testing.
+
+
+## 2026-12-01 — legacy scratch sampling audit and PCM failure attribution
+
+The active branch at the start of this run was `optimization/baseline-profiling` at `c4abcd75b702269d3205a3dbb7ffc783fb3db866`. No other branch or repository was changed.
+
+### Legacy scratch measurement validity
+
+A source-level audit of the exact vitaGL revision already identified by the matching diagnostic build (`0.0.0.r1488.g2bdbe89-1`, source `2bdbe895ddc6a7e410a9ea55a8f53d8173c61ad8`) confirms the 384-byte high-water measurement covers the active GL1 scratch allocation at the frame boundary:
+
+- `native/src/glue/gl_glue.c::stsv_swap_buffers()` calls `stsv_legacy_pool_sample_frame()` immediately before `vglSwapBuffers()`, before vitaGL advances its frame number and rotates the circular pool.
+- vitaGL `glVertex3f()` advances `legacy_pool_ptr` as each vertex is written; `glEnd()` advances `legacy_pool` by the emitted vertex stride. The sampler measures the furthest of those two pointers, so it includes both an in-progress batch and completed draws.
+- `scene_reset()` obtains a new legacy pool only when `needs_end_scene` is false, then sets it true. Further `scene_reset()` calls in the same frame (including `glFlush`/`glFinish`) only end the active scene; they do not allocate another legacy pool. `vglSwapBuffers()` resets `needs_end_scene` to false for the next frame. Thus there is at most one legacy-pool reservation per frame, and the per-frame sampler does not miss an earlier same-frame reservation.
+- The measured 384-byte high-water across 95,432 valid frames is therefore a valid measurement of this one-per-frame scratch allocation for the observed workload. It is not proof that every possible game state or future GL1 workload stays below 1 MiB; the physical test remains necessary.
+
+### PCM allocation-failure diagnostics
+
+The current SFX loader is synchronous: `VitaAudio.newSound()` passes the Java-owned encoded OGG byte array directly to `stsv_sound_load()` (no redundant ByteBuffer copy and no native compressed-OGG copy). The native loader computes a contiguous PCM request from `ov_pcm_total()`, allocates that PCM block, decodes into it, uploads it to OpenAL, and frees the temporary PCM immediately after `alBufferData()`. The persistent OpenAL buffer has separate live-byte/load/free accounting.
+
+This run adds failure-only metadata to the native PCM `malloc` and `realloc` failure records:
+
+- sound path and encoded OGG byte count;
+- requested PCM capacity and, for realloc, bytes already decoded;
+- channel count, sample rate, and total PCM frames;
+- passive newlib heap arena/used/free/top-chunk values and free-block count.
+
+The heap snapshot performs no probe allocation and runs only after an allocation has already failed. `topfree` is the allocator's top chunk, not a guaranteed largest-free-block measurement; the total-free and block-count fields provide additional fragmentation context. The diagnostic does not change decoding, sample rate, gain, OpenAL upload, or sound lifetime. The older `stsvita(4).log` predates these fields, so its final 7,862,828-byte failure remains unassigned.
+
+### Upstream comparison
+
+Upstream `mmrmagno/stspsvita` `main` was checked on 2026-12-01 and remains `fe544133a3c0b94ac2549352a1503bea872adae3`. Comparing the previously recorded SHA to current HEAD (`fe544...` to `fe544...`) yields **0 new commits and 0 changed files**.
+
+The already-reviewed upstream SFX path loader remains deferred: it queues a worker, reads the compressed OGG into a native allocation, and then still allocates the full decoded PCM block. Compared with this branch's direct Java byte-array bridge, it shifts the compressed copy from the Java heap into the already-constrained native/newlib heap and adds a worker stack/queue; it does not remove the failing PCM allocation. The upstream music worker moves stream pumping/opening off the game thread but retains decoder/stream buffers and adds a detached thread stack and synchronization. Neither is adopted as a memory-capacity fix. The upstream `RoomGc` threshold affects Java heap collection, not the native newlib allocation failure.
+
+### Validation
+
+- Host Actions run **46261968463** completed successfully on this exact pre-change branch head `c4abcd75b702269d3205a3dbb7ffc783fb3db866`. All job steps passed: native audio glue syntax, `bash -n build.sh`, `./build.sh --help`, and `make test`. The test step passed 60 Python tests, Java frame-pacing/frame-trace/PNG-header tests, and native audio diagnostics; `make test` also compiles and runs `legacy_pool_diag_test.c`.
+- This run's only source change is failure-path logging in `native/src/glue/audio_glue.c`; the host workflow's native audio syntax check and full test suite will be rerun on the new commit.
+- No VitaSDK cloud build or VPK workflow was run because it would retrieve proprietary game inputs and generate a game-derived package. No proprietary jar, extracted assets, generated game assets, or VPK were requested, uploaded, or published.
+- No physical Vita test has been performed for the 1 MiB legacy scratch setting or the new failure metadata.
+
+### Next concrete task
+
+After the host CI for the new diagnostic commit passes, the only remaining validation is a physical Vita run using the user's existing local legal build inputs: start a fresh process, play through Act 1 to Act 2, and continue a long session. Capture `ux0:data/stsvita/stsvita.log` before relaunching. Check `legacy_size=1048576`, `legacy_peak_used`, and `legacy_overrun_frames=0`; if PCM allocation fails, the new line now contains the sound path, channels, rate, PCM frames, request size, and heap snapshot. Also retain the existing `[DIAG audio]` SFX/music lifetime totals and `[DIAG stb]` PNG path/head records if the corresponding failures recur. If legacy scratch use approaches 1 MiB or overruns, revert the pool-size reduction before continuing.
