@@ -1126,3 +1126,35 @@ The already-reviewed upstream SFX path loader remains deferred: it queues a work
 ### Next concrete task
 
 After the host CI for the new diagnostic commit passes, the only remaining validation is a physical Vita run using the user's existing local legal build inputs: start a fresh process, play through Act 1 to Act 2, and continue a long session. Capture `ux0:data/stsvita/stsvita.log` before relaunching. Check `legacy_size=1048576`, `legacy_peak_used`, and `legacy_overrun_frames=0`; if PCM allocation fails, the new line now contains the sound path, channels, rate, PCM frames, request size, and heap snapshot. Also retain the existing `[DIAG audio]` SFX/music lifetime totals and `[DIAG stb]` PNG path/head records if the corresponding failures recur. If legacy scratch use approaches 1 MiB or overruns, revert the pool-size reduction before continuing.
+
+
+## 2026-12-02 — exact-head host validation and native audio ownership audit
+
+The active branch is `optimization/baseline-profiling` at `b0651c4322196cee56a8e8709a1aee83e5f93ce4`. Comparing from the prior code checkpoint `c4abcd75b702269d3205a3dbb7ffc783fb3db866` shows exactly two commits ahead: `ceff05a` adds failure-only PCM allocation context in `native/src/glue/audio_glue.c`, and `b0651c4` records its CI result in this handoff. No other branch or repository was modified.
+
+### Exact-head validation
+
+- Host Actions run **46639081957** checked out the exact current HEAD `b0651c4322196cee56a8e8709a1aee83e5f93ce4`; the workflow job completed successfully.
+- The job passed native audio glue syntax, `bash -n build.sh`, `./build.sh --help`, and `make test`. Its log reports 60 Python tests, `FramePacingStatsTest`, `FrameTraceBufferTest`, `PngHeaderTest`, and `audio_diag_test` passing; the Make target also compiles/runs the spill, compressed-mip, reserve-fallback, and legacy-pool C regression tests.
+- This is host validation only. It is not a VitaSDK compile/link or a physical Vita test. No VPK workflow was run and no proprietary JAR, extracted assets, generated game assets, or VPK was accessed or uploaded.
+
+### Native audio ownership and release paths
+
+The exact current source was traced from the Java backend through the C loader and disposal calls:
+
+- **SFX input:** `backend/src/main/java/com/stsvita/backend/VitaAudio.java::newSound` obtains the resolved path, records it with `nSoundNotePath`, then calls `VitaFileHandle.readBytes()` and passes the resulting Java `byte[]` backing address directly to `nSoundLoad`. There is no second ByteBuffer/pinned-array copy in this path. The encoded array remains live for the synchronous native call and is released after it returns.
+- **SFX decode:** `native/src/glue/audio_glue.c::stsv_sound_load` opens the in-memory OGG callbacks, obtains `ov_pcm_total`, allocates one contiguous PCM block, decodes with `ov_read`, uploads it through `alBufferData`, then immediately frees the temporary PCM. If the initial allocation fails it calls `ov_clear`; if a growth allocation fails it frees the existing PCM and calls `ov_clear`. The source audit found no missing cleanup on those allocation-failure paths.
+- **Persistent SFX ownership:** after upload, `stsv_track_sound_buffer` records the OpenAL buffer's `AL_SIZE`. `VitaAudio.VitaSound.dispose` calls `nSoundFree`; native `stsv_sound_free` removes the tracker entry and calls `alDeleteBuffers`. Thus temporary PCM and persistent OpenAL buffer storage are distinct lifetimes. A rising `sfx_live/sfx_bytes` at transition boundaries would point toward undisposed game Sound objects or failed OpenAL deletion, not a leak of the temporary PCM block.
+- **WAV SFX:** the WAV path makes a temporary boosted PCM copy, uploads it, and frees that copy immediately as well.
+- **Music:** `VitaAudio.newMusic` calls `nMusicOpenPath`; `stsv_music_open_path` uses `ov_fopen` on the resolved Vita path and does not retain an encoded OGG byte-array copy. The Java `VitaMusic.dispose` removes the instance from `ACTIVE` and calls `nMusicFree`. Native `stsv_music_free` stops/deletes the source and streaming buffers, calls `ov_clear`, frees the optional in-memory OGG pointer (NULL for the path-open case), removes the music tracker entry, and frees the music object. The release path exists in source; only same-build boundary logs can show whether the game actually invokes it at each Act/room transition.
+
+### Interpretation and upstream decision
+
+- The old `stsvita(4).log` predates the new PCM failure record, so its final 7,862,828-byte allocation failure still has no identified sound path, channel count, sample rate, PCM frame count, or contemporaneous allocator block statistics. No audio leak is proven by that log.
+- The current SFX bridge still holds an encoded Java byte array during synchronous decoding, but it does not make an extra native compressed-OGG copy. A path-based `ov_fopen` SFX variant could avoid that Java array, and the existing music path proves the path API is available. However, it would not remove or shrink the native contiguous PCM allocation that failed while newlib had only about 2 MB free; it could also change the number/timing of file reads during sound creation. It is therefore deferred until a same-build failure identifies the sound and provides its encoded size and load timing. No speculative path-loader change or audio-quality change was made.
+- Upstream `mmrmagno/stspsvita` `main` remains `fe544133a3c0b94ac2549352a1503bea872adae3`. Comparing the recorded SHA to current `main` returns identical refs: **0 new commits, 0 changed files**. The already-reviewed upstream path-based asynchronous SFX change is not adopted for this native-heap failure: it still allocates full decoded PCM and adds worker/queue lifetime; the direct-file synchronous alternative above remains only a measured follow-up candidate.
+- The 1 MiB GL1 legacy scratch setting remains supported by the prior 384-byte high-water across 95,432 valid frames, but no physical Vita run has validated Act 2/long-session safety. No safe additional source change is justified without that run's memory and lifetime observations.
+
+### Next concrete task
+
+The next evidence needed remains the previously documented physical Vita test using the user's existing local legal build environment. On a fresh launch, exercise Act 1 → Act 2 and continue a long session; capture `ux0:data/stsvita/stsvita.log` before relaunching. Check `legacy_size=1048576`, `legacy_peak_used`, and `legacy_overrun_frames`; at transition markers compare `sfx_live/sfx_bytes` and `music_live/music_opened/music_freed`. If PCM allocation fails, preserve the new path/request/decoded/channels/rate/frames/heap-arena/free/topfree/free-block fields. The old log cannot answer those questions, and no code-side substitute can establish the physical memory-pool behavior.
