@@ -1158,3 +1158,30 @@ The exact current source was traced from the Java backend through the C loader a
 ### Next concrete task
 
 The next evidence needed remains the previously documented physical Vita test using the user's existing local legal build environment. On a fresh launch, exercise Act 1 → Act 2 and continue a long session; capture `ux0:data/stsvita/stsvita.log` before relaunching. Check `legacy_size=1048576`, `legacy_peak_used`, and `legacy_overrun_frames`; at transition markers compare `sfx_live/sfx_bytes` and `music_live/music_opened/music_freed`. If PCM allocation fails, preserve the new path/request/decoded/channels/rate/frames/heap-arena/free/topfree/free-block fields. The old log cannot answer those questions, and no code-side substitute can establish the physical memory-pool behavior.
+
+
+
+## 2026-12-03 — exact branch-head validation and upstream recheck
+
+The active ref was verified directly: `optimization/baseline-profiling` points to `6294d9b5d4f9bb88d42def0db62ba4ba5ad7317c`, whose parent is `b0651c4322196cee56a8e8709a1aee83e5f93ce4`. The intervening commit changes only this handoff file; no source changes were pending or silently skipped. No other branch or repository was modified.
+
+### Exact-head CI
+
+- Push workflow run **46874892147** checked out the exact current branch head and completed successfully.
+- All steps succeeded: Java/Python setup, native audio headers, native audio glue syntax, `bash -n build.sh`, `./build.sh --help`, and host-side tests.
+- This closes the previously open host-CI evidence gap for the diagnostic/source state plus its handoff-only descendant.
+- It is host validation only: no VitaSDK compile/link, proprietary-input build, VPK generation, or physical Vita run occurred.
+
+### Memory/audio audit checkpoint
+
+The current `native/src/main.c` still configures the GL1 legacy scratch region to `STSV_LEGACY_POOL_SIZE_BYTES` (1 MiB), while `stsv_memory_config.h` enforces the 1,024x margin over the observed 384-byte high-water. The sampler remains immediately before `vglSwapBuffers`; the 1 MiB setting is not proven safe for all possible game states until physical Vita measurements exist.
+
+The current SFX implementation still performs synchronous decode from the Java byte array, allocates a contiguous native PCM block, uploads to OpenAL, and frees that temporary block. The new failure-only diagnostic reports path, encoded size, requested/decoded PCM, channels, rate, frame count, and allocator snapshot. Persistent OpenAL SFX buffers and streamed music have separate ownership tracking/release paths. There is no new same-build device log, so it remains unknown whether the reported ~7.86 MB failure is a specific long-lived sound, a large one-off effect, fragmentation, or aggregate native pressure. No audio path, bitrate, sample rate, or lifetime behavior was changed.
+
+### Upstream comparison
+
+Checked `mmrmagno/stspsvita` default branch `main` again. Current SHA remains `fe544133a3c0b94ac2549352a1503bea872adae3`; compare from the previously recorded SHA to current HEAD is identical: **0 new commits, 0 changed files**. No upstream changes to adopt this run. In particular, async path-based SFX loading still cannot remove the decoded PCM allocation and adds queue/worker lifetime; bitrate/resampling remains inappropriate until the failing sound and source format are identified.
+
+### Remaining evidence / next task
+
+No source-only change is justified without the next physical Vita log. On a fresh process, exercise Act 1 → Act 2 and continue a long session; retrieve `ux0:data/stsvita/stsvita.log` before relaunching. Compare the legacy-pool size/high-water/overrun counters, SFX live count/bytes and load/free totals, music live/open/free totals, and any PCM failure's path/format/heap fields. If the PNG failure recurs, preserve the tagged path and first input bytes. This is the sole remaining blocker for validating the 1 MiB scratch reduction and determining whether persistent audio resources accumulate across transitions; no real-device success is claimed.
