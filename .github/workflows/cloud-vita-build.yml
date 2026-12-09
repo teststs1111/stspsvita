@@ -7,6 +7,8 @@ on:
       - optimization/baseline-profiling
     paths:
       - ".github/workflows/cloud-vita-build.yml"
+      - "native/src/glue/stsv_reserve_fallback.h"
+      - "native/tests/reserve_fallback_test.c"
 
 permissions:
   contents: read
