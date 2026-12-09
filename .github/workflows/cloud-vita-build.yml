@@ -9,6 +9,8 @@ on:
       - ".github/workflows/cloud-vita-build.yml"
       - "native/src/glue/stsv_reserve_fallback.h"
       - "native/tests/reserve_fallback_test.c"
+      - "backend/stubs/src/main/java/com/badlogic/gdx/graphics/g2d/Gdx2DPixmap.java"
+      - "backend/src/test/java/com/stsvita/backend/PngHeaderTest.java"
 
 permissions:
   contents: read
