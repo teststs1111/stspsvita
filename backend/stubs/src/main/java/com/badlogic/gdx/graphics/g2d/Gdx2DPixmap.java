@@ -137,11 +137,7 @@ public class Gdx2DPixmap implements Disposable {
         // other non-drawing characters). libGDX passes their zero dimension
         // through to Pixmap; keep that behavior without weakening PNG
         // decoder validation in PngHeader.checkedRgbaBytes().
-        if (width < 0 || height < 0) {
-            throw new IllegalArgumentException("Pixmap dimensions cannot be negative");
-        }
-        allocatePixels(width == 0 || height == 0
-                ? 0 : PngHeader.checkedRgbaBytes(width, height));
+        allocatePixels(PngHeader.checkedPixmapBytes(width, height));
     }
 
     public Gdx2DPixmap(ByteBuffer pixelBuffer, long[] nativeData) {
