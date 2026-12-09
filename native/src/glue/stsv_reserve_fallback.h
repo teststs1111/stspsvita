@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-typedef void *(*stsv_reserve_alloc_fn)(uint32_t size);
+typedef void *(*stsv_reserve_alloc_fn)(uint32_t size, uint8_t for_gpu);
 typedef void (*stsv_reserve_defer_free_fn)(void *ptr);
 
 /* Match vitaGL's pool-end check without unsigned underflow. */
@@ -30,7 +30,9 @@ static inline void *stsv_reserve_overflow_alloc(
         stsv_reserve_alloc_fn alloc,
         stsv_reserve_defer_free_fn defer_free) {
     if (alloc == 0 || defer_free == 0) return 0;
-    void *ptr = alloc(size);
+    /* vgl_reserve_data_pool backs CPU-side scratch data. Match vitaGL's
+     * gpu_alloc_mapped_for_cpu() fallback, not the GPU-only allocator. */
+    void *ptr = alloc(size, 0);
     if (ptr != 0) defer_free(ptr);
     return ptr;
 }
