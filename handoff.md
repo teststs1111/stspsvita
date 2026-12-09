@@ -1185,3 +1185,37 @@ Checked `mmrmagno/stspsvita` default branch `main` again. Current SHA remains `f
 ### Remaining evidence / next task
 
 No source-only change is justified without the next physical Vita log. On a fresh process, exercise Act 1 → Act 2 and continue a long session; retrieve `ux0:data/stsvita/stsvita.log` before relaunching. Compare the legacy-pool size/high-water/overrun counters, SFX live count/bytes and load/free totals, music live/open/free totals, and any PCM failure's path/format/heap fields. If the PNG failure recurs, preserve the tagged path and first input bytes. This is the sole remaining blocker for validating the 1 MiB scratch reduction and determining whether persistent audio resources accumulate across transitions; no real-device success is claimed.
+
+
+## 2026-12-09 — uploaded Vita log review (8 MiB legacy pool; successful long run)
+
+The active branch `optimization/baseline-profiling` was compared directly with `ce3f47221b25e446b2b12fcff7328f9a35fb4049`; GitHub reports identical refs (0 commits ahead/behind). No source change was justified by this log review. No other branch or repository was modified.
+
+### Uploaded log facts
+
+Reviewed the newly uploaded conversation file `stsvita.log` (322,468 bytes; 2,490 lines; created 2026-12-09 11:36 UTC).
+
+- The run reached the Silent victory flow: `GameOverScreen> PLAYTIME: 4168.19` (about 69 minutes 28 seconds), `New Main Menu Screen`, and finally `Clean shutdown successful` / `exiting with code 0`. This log therefore records a long successful game run, not a crash.
+- The binary did **not** use the current 1 MiB GL1 scratch setting. It repeatedly reports `legacy_size=8388608` and `legacy_reserved=8388608`; the search found no `legacy_size=1048576`. The recorded high-water remains 384 bytes and `legacy_overrun_frames=0`, but this only describes the old 8 MiB configuration and does not validate the current 1 MiB configuration.
+- At the `act1-complete boss-victory` memory marker, newlib reports `free=2319KB`, `used=241364KB`, `arena=243684KB`, `top=4KB`, `blocks=70`. This is severe low free space in that allocator snapshot.
+- Near the Beyond boss-victory transition, `sound pcm malloc FAILED (1416960 bytes)` appears, followed immediately by `[gc] FULL pause 598ms req=56B free 2336->75055KB`. The game continues to VictoryRoom and the win screen. This shows one non-fatal PCM allocation failure during this successful run. The GC free counter is not explicitly identified as the same newlib arena metric, so do not treat the increase as proof that the newlib arena itself recovered or that the PCM failure caused the earlier low-free snapshot.
+- A later, separate load failure is explicitly named: `newSound FAILED app0:/assets/audio/sound/STS_UnlockScreen_v1.ogg (237629 bytes)`. Do not conflate it with the earlier 1,416,960-byte PCM allocation failure; the log does not connect those events.
+- No `decode FAILED` or `png sig` records occur in this file. The previous bad-PNG signature failure is not reproduced here.
+- The PCM failure line lacks the path, encoded OGG size, channels, sample rate, frame count, and heap snapshot that the current failure-only diagnostic in `ceff05a` is intended to emit. The uploaded log therefore predates that diagnostic build or otherwise does not contain its output; the exact failing sound remains unidentified.
+- The log contains 8 MiB `draw-reserve` requests (including caller `0x81592a43`), but without the exact matching ELF and a confirmed current build identity those addresses are not used to assign a new caller or lifetime cause.
+
+### Interpretation
+
+This run is useful evidence that the older 8 MiB configuration can complete a long Silent run, but it still experienced low newlib free space and a transient 1.416 MiB PCM allocation failure. It does not validate the 1 MiB change, does not establish a persistent audio leak, and does not reproduce the earlier PNG decode failure or the 7.86 MiB PCM failure. The later successful victory and clean exit also mean the PCM failure alone was not fatal in this run.
+
+No bitrate/resampling, audio path, texture, allocator, or GL behavior change is justified from this log. Preserve audio/image quality and wait for a same-build log with the existing diagnostics.
+
+### Exact branch CI and upstream recheck
+
+- Current branch head before this handoff-only update: `ce3f47221b25e446b2b12fcff7328f9a35fb4049`.
+- Host Actions run **47098918696** is associated with that exact commit and completed successfully. Its sole `host-tests` job passed native audio glue syntax, `bash -n build.sh`, `./build.sh --help`, and host-side tests. The job log reports 60 Python tests plus `FramePacingStatsTest`, `FrameTraceBufferTest`, `PngHeaderTest`, and `audio_diag_test` passing. This is host CI only, not a VitaSDK build or hardware test.
+- Upstream `mmrmagno/stspsvita` `main` remains `fe544133a3c0b94ac2549352a1503bea872adae3`. Comparing that recorded SHA to current `main` returns identical refs: 0 new commits and 0 changed files. Previously reviewed upstream changes remain deferred for the documented ABI, memory, and regression reasons; no new upstream code was adopted.
+
+### Next concrete task
+
+A physical Vita run using a build from the current `optimization/baseline-profiling` head is now the only remaining validation for the 1 MiB scratch change and the failure-only PCM metadata. The current source config is `STSV_LEGACY_POOL_SIZE_BYTES = 1 MiB`; this uploaded log reports 8 MiB and cannot substitute. On the current build, capture a fresh `ux0:data/stsvita/stsvita.log` before relaunching. Verify `legacy_size=1048576`, `legacy_peak_used`, and `legacy_overrun_frames=0`; if PCM allocation fails, retain the path, encoded size, requested/decoded PCM, channels, sample rate, frames, and allocator snapshot. If PNG decode fails, retain its path and input-head bytes. Stop testing if the legacy high-water approaches 1 MiB or any overrun is reported.
