@@ -133,7 +133,15 @@ public class Gdx2DPixmap implements Disposable {
         this.width = width;
         this.height = height;
         this.format = GDX2D_FORMAT_RGBA8888;
-        allocatePixels(PngHeader.checkedRgbaBytes(width, height));
+        // FreeType legitimately produces empty glyph bitmaps (spaces and
+        // other non-drawing characters). libGDX passes their zero dimension
+        // through to Pixmap; keep that behavior without weakening PNG
+        // decoder validation in PngHeader.checkedRgbaBytes().
+        if (width < 0 || height < 0) {
+            throw new IllegalArgumentException("Pixmap dimensions cannot be negative");
+        }
+        allocatePixels(width == 0 || height == 0
+                ? 0 : PngHeader.checkedRgbaBytes(width, height));
     }
 
     public Gdx2DPixmap(ByteBuffer pixelBuffer, long[] nativeData) {
