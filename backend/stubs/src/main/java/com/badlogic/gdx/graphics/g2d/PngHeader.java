@@ -35,6 +35,20 @@ public final class PngHeader {
         return (int) bytes;
     }
 
+    /**
+     * RGBA byte count for an in-memory Pixmap. Unlike decoded PNGs, empty
+     * FreeType glyph bitmaps are valid and may have a zero width or height.
+     */
+    public static int checkedPixmapBytes(int width, int height) {
+        if (width < 0 || height < 0) {
+            throw new IllegalArgumentException("Pixmap dimensions cannot be negative");
+        }
+        if (width == 0 || height == 0) {
+            return 0;
+        }
+        return checkedRgbaBytes(width, height);
+    }
+
     /** Parses a complete PNG signature/IHDR prefix; null means unsafe fallback. */
     public static PngHeader parse(byte[] data, int offset, int length) {
         if (!validRange(data, offset, length) || length < 33) {
