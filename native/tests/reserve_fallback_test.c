@@ -9,10 +9,12 @@ static int allocation_calls;
 static int deferred_calls;
 static int fail_allocation;
 static uint32_t requested_size;
+static uint8_t requested_for_gpu;
 
-static void *fake_alloc(uint32_t size) {
+static void *fake_alloc(uint32_t size, uint8_t for_gpu) {
     allocation_calls++;
     requested_size = size;
+    requested_for_gpu = for_gpu;
     return fail_allocation ? NULL : storage;
 }
 
@@ -26,6 +28,7 @@ static void reset(void) {
     deferred_calls = 0;
     fail_allocation = 0;
     requested_size = 0;
+    requested_for_gpu = 1;
 }
 
 static void test_pool_boundary_matches_vitagl(void) {
@@ -51,6 +54,7 @@ static void test_success_is_deferred_once(void) {
     assert(allocation_calls == 1);
     assert(deferred_calls == 1);
     assert(requested_size == 8192u);
+    assert(requested_for_gpu == 0);
 }
 
 static void test_failed_alloc_is_not_enqueued(void) {
