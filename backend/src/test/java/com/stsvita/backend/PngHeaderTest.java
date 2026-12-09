@@ -65,6 +65,25 @@ public final class PngHeaderTest {
 
         equal(4 * 1024 * 1024,
                 PngHeader.checkedRgbaBytes(1024, 1024), "checked pixel bytes");
+
+        // FreeType returns valid empty bitmaps for spaces and similar glyphs.
+        // The general Pixmap path must preserve zero dimensions while PNG
+        // decoder validation continues to reject zero-sized image headers.
+        com.badlogic.gdx.graphics.g2d.Gdx2DPixmap emptyGlyph =
+                new com.badlogic.gdx.graphics.g2d.Gdx2DPixmap(
+                        0, 0, com.badlogic.gdx.graphics.g2d.Gdx2DPixmap.GDX2D_FORMAT_RGBA8888);
+        equal(0, emptyGlyph.getWidth(), "empty glyph width");
+        equal(0, emptyGlyph.getHeight(), "empty glyph height");
+        equal(0, emptyGlyph.getPixels().capacity(), "empty glyph storage");
+        emptyGlyph.dispose();
+
+        com.badlogic.gdx.graphics.g2d.Gdx2DPixmap emptyRow =
+                new com.badlogic.gdx.graphics.g2d.Gdx2DPixmap(
+                        8, 0, com.badlogic.gdx.graphics.g2d.Gdx2DPixmap.GDX2D_FORMAT_RGBA8888);
+        equal(8, emptyRow.getWidth(), "empty row width");
+        equal(0, emptyRow.getHeight(), "empty row height");
+        equal(0, emptyRow.getPixels().capacity(), "empty row storage");
+        emptyRow.dispose();
         expectIllegalArgument(() -> PngHeader.checkedRgbaBytes(0, 1),
                 "zero dimension");
         expectIllegalArgument(() -> PngHeader.checkedRgbaBytes(1, -1),
