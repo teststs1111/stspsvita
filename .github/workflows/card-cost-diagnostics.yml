@@ -160,7 +160,7 @@ jobs:
               text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
           )
           wanted = {"displayUpgrades", "upgradeBaseCost", "render", "renderUpgradePreview",
-                    "renderCard", "renderEnergy", "update"}
+                    "renderCard", "renderEnergy", "getCost", "getEnergyFont", "update"}
           referenced_cp = set()
           for block in re.split(r"(?m)(?=^  [^\n]*\);$)", code.stdout):
               head = next((x.strip() for x in block.splitlines()
