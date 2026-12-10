@@ -144,6 +144,7 @@ jobs:
             "$api/releases")"
           if [ "$status" != "201" ]; then
             echo "Private report release creation failed (HTTP $status)"
+            jq -c '{message,errors}' "$release_json" 2>/dev/null || true
             exit 1
           fi
           upload_url="$(jq -r '.upload_url' "$release_json" | sed 's/{?name,label}//')"
