@@ -161,6 +161,7 @@ jobs:
           )
           wanted = {"displayUpgrades", "upgradeBaseCost", "render", "renderUpgradePreview",
                     "renderCard", "renderEnergy", "update"}
+          referenced_cp = set()
           for block in re.split(r"(?m)(?=^  [^\n]*\);$)", code.stdout):
               head = next((x.strip() for x in block.splitlines()
                            if x.strip() and not x.strip().startswith(("descriptor:", "Code:", "LineNumberTable:"))), "")
