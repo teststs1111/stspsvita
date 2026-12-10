@@ -130,7 +130,7 @@ jobs:
               )
               if code.returncode != 0:
                   continue
-              for block in re.split(r"(?m)(?=^  [^\\n]*\\);$)", code.stdout):
+              for block in re.split(r"(?m)(?=^  [^\n]*\);$)", code.stdout):
                   if re.search(r"(?i)cost|render|upgrade|modified|turncost|costfont", block):
                       header = next((line.strip() for line in block.splitlines()
                                      if line.strip() and not line.strip().startswith(("descriptor:", "Code:", "LineNumberTable:"))), "")
