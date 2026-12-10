@@ -153,7 +153,7 @@ jobs:
               text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
           )
           for line in sig.stdout.splitlines():
-              if re.search(r"(?i)\\b(cost|costForTurn|costFor次|isCostModified|isCostModifiedForTurn)\\b", line):
+              if re.search(r"(?i)\b(cost|costForTurn|costFor次|isCostModified|isCostModifiedForTurn)\b", line):
                   print("  FIELD/SIGNATURE:", line.strip()[:220])
           code = subprocess.run(
               ["javap", "-classpath", str(jar), "-p", "-c", "-s", target],
@@ -161,16 +161,16 @@ jobs:
           )
           wanted = {"displayUpgrades", "upgradeBaseCost", "render", "renderUpgradePreview",
                     "renderCard", "update"}
-          for block in re.split(r"(?m)(?=^  [^\\n]*\\);$)", code.stdout):
+          for block in re.split(r"(?m)(?=^  [^\n]*\);$)", code.stdout):
               head = next((x.strip() for x in block.splitlines()
                            if x.strip() and not x.strip().startswith(("descriptor:", "Code:", "LineNumberTable:"))), "")
-              match = re.search(r"\\b([A-Za-z_$][\\w$]*)\\s*\\([^()]*\\);?$", head)
+              match = re.search(r"\b([A-Za-z_$][\w$]*)\s*\([^()]*\);?$", head)
               if not match or match.group(1) not in wanted:
                   continue
               print("  METHOD:", head[:220])
               insns = []
               for line in block.splitlines():
-                  m = re.match(r"\\s*\\d+:\\s+([a-z][a-z0-9_]*)(?:\\s+(.*))?$", line)
+                  m = re.match(r"\s*\d+:\s+([a-z][a-z0-9_]*)(?:\s+(.*))?$", line)
                   if not m:
                       continue
                   op, operand = m.group(1), (m.group(2) or "").strip()
