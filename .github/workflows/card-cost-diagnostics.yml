@@ -192,7 +192,7 @@ jobs:
                        410, 411, 412, 413}
           print("  REFERENCED CONSTANT-POOL MEMBERS:")
           for line in verbose.stdout.splitlines():
-              match = re.match(r"\\s*#(\\d+) = (.*)", line)
+              match = re.match(r"\s*#(\d+) = (.*)", line)
               if match and int(match.group(1)) in wanted_cp:
                   print("   ", line.strip()[:260])
           print("END FOCUSED STRUCTURAL TRACE")
