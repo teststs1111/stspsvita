@@ -144,6 +144,45 @@ jobs:
                   break
           print(f"SAFE SUMMARY entries shown: {shown}")
 
+          # Focused structural trace: expose instruction shapes and referenced members,
+          # not raw bytecode or game strings, for the cost lifecycle methods.
+          target = "com.megacrit.cardcrawl.cards.AbstractCard"
+          print("FOCUSED ABSTRACTCARD STRUCTURAL TRACE:")
+          sig = subprocess.run(
+              ["javap", "-classpath", str(jar), "-p", "-s", target],
+              text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          )
+          for line in sig.stdout.splitlines():
+              if re.search(r"(?i)\\b(cost|costForTurn|costFor次|isCostModified|isCostModifiedForTurn)\\b", line):
+                  print("  FIELD/SIGNATURE:", line.strip()[:220])
+          code = subprocess.run(
+              ["javap", "-classpath", str(jar), "-p", "-c", "-s", target],
+              text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          )
+          wanted = {"displayUpgrades", "upgradeBaseCost", "render", "renderUpgradePreview",
+                    "renderCard", "update"}
+          for block in re.split(r"(?m)(?=^  [^\\n]*\\);$)", code.stdout):
+              head = next((x.strip() for x in block.splitlines()
+                           if x.strip() and not x.strip().startswith(("descriptor:", "Code:", "LineNumberTable:"))), "")
+              match = re.search(r"\\b([A-Za-z_$][\\w$]*)\\s*\\([^()]*\\);?$", head)
+              if not match or match.group(1) not in wanted:
+                  continue
+              print("  METHOD:", head[:220])
+              insns = []
+              for line in block.splitlines():
+                  m = re.match(r"\\s*\\d+:\\s+([a-z][a-z0-9_]*)(?:\\s+(.*))?$", line)
+                  if not m:
+                      continue
+                  op, operand = m.group(1), (m.group(2) or "").strip()
+                  if op.startswith(("getfield", "putfield", "getstatic", "putstatic",
+                                    "invoke", "if", "goto", "new", "checkcast", "instanceof")):
+                      operand = re.sub(r"//.*$", "", operand).strip()
+                      insns.append(op + ((" " + operand[:150]) if operand else ""))
+                  else:
+                      insns.append(op)
+              print("    instruction-shape:", ", ".join(insns[:100]))
+          print("END FOCUSED STRUCTURAL TRACE")
+
           PY
           test -s "$RUNNER_TEMP/sts-diagnostics/card-cost-report.txt"
 
