@@ -178,7 +178,7 @@ jobs:
                   if op.startswith(("getfield", "putfield", "getstatic", "putstatic",
                                     "invoke", "if", "goto", "new", "checkcast", "instanceof")):
                       operand = re.sub(r"//.*$", "", operand).strip()
-                      referenced_cp.update(int(x) for x in re.findall(r"#(\\d+)", operand))
+                      referenced_cp.update(int(x) for x in re.findall(r"#(\d+)", operand))
                       insns.append(op + ((" " + operand[:150]) if operand else ""))
                   else:
                       insns.append(op)
