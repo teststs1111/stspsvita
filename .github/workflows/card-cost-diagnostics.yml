@@ -181,6 +181,20 @@ jobs:
                   else:
                       insns.append(op)
               print("    instruction-shape:", ", ".join(insns[:100]))
+          # Resolve only constant-pool entries referenced by the focused trace.
+          verbose = subprocess.run(
+              ["javap", "-classpath", str(jar), "-p", "-v", target],
+              text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          )
+          wanted_cp = {24, 29, 30, 40, 46, 52, 94, 97, 107, 108, 117, 118,
+                       128, 158, 159, 161, 164, 342, 347, 390, 391, 396,
+                       400, 401, 402, 403, 404, 405, 406, 407, 408, 409,
+                       410, 411, 412, 413}
+          print("  REFERENCED CONSTANT-POOL MEMBERS:")
+          for line in verbose.stdout.splitlines():
+              match = re.match(r"\\s*#(\\d+) = (.*)", line)
+              if match and int(match.group(1)) in wanted_cp:
+                  print("   ", line.strip()[:260])
           print("END FOCUSED STRUCTURAL TRACE")
 
           PY
