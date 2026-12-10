@@ -133,8 +133,8 @@ jobs:
           api="https://api.github.com/repos/teststs1111/stspsvita-build-private"
           tag="card-cost-diagnostics-$GITHUB_RUN_ID"
           release_json="$RUNNER_TEMP/sts-diagnostics/output-release.json"
-          payload="$(jq -n --arg tag "$tag" --arg branch "optimization/baseline-profiling" \
-            '{tag_name:$tag,target_commitish:$branch,name:$tag,body:"Private card-cost diagnostic output. Not a game build.",draft:true,prerelease:true}')"
+          payload="$(jq -n --arg tag "$tag" \
+            '{tag_name:$tag,name:$tag,body:"Private card-cost diagnostic output. Not a game build.",draft:true,prerelease:true}')"
           status="$(curl --silent --show-error -o "$release_json" -w '%{http_code}' \
             -X POST \
             -H "Authorization: Bearer $STS_BUILD_TOKEN" \
