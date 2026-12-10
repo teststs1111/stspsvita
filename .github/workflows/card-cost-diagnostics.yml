@@ -121,6 +121,28 @@ jobs:
           report.write_text("\n".join(lines) + "\n", encoding="utf-8")
           print(f"Private diagnostic report prepared: {len(selected)} classes inspected; {report.stat().st_size} bytes")
           print(f"Input JAR SHA-256: {digest}")
+          print("SAFE SUMMARY - class and method signatures only:")
+          shown = 0
+          for cls in selected:
+              code = subprocess.run(
+                  ["javap", "-classpath", str(jar), "-p", "-c", "-s", cls],
+                  text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+              )
+              if code.returncode != 0:
+                  continue
+              for block in re.split(r"(?m)(?=^  [^\\n]*\\);$)", code.stdout):
+                  if re.search(r"(?i)cost|render|upgrade|modified|turncost|costfont", block):
+                      header = next((line.strip() for line in block.splitlines()
+                                     if line.strip() and not line.strip().startswith(("descriptor:", "Code:", "LineNumberTable:"))), "")
+                      if header:
+                          refs = len(re.findall(r"(?i)cost|turncost|costfont", block))
+                          print(f"  {cls}: {header[:180]} [cost-token refs={refs}]")
+                          shown += 1
+                          if shown >= 60:
+                              break
+              if shown >= 60:
+                  break
+          print(f"SAFE SUMMARY entries shown: {shown}")
 
           PY
           test -s "$RUNNER_TEMP/sts-diagnostics/card-cost-report.txt"
