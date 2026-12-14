@@ -199,42 +199,41 @@ jobs:
                   print("   ", line.strip()[:260])
           # Identify which AbstractCard methods invoke the energy-font selector and render helper.
           print("ENERGY FONT / RENDER HELPER CALL SITES:")
-          for block in re.split(r"(?m)(?=^  .+;$)", code.stdout):
-              head = next((x.strip() for x in block.splitlines()
-                           if x.strip() and not x.strip().startswith(("descriptor:", "Code:", "LineNumberTable:"))), "")
-              if not head:
-                  continue
-              calls = []
-              for line in block.splitlines():
-                  if re.search(r"// .*\.(getEnergyFont|renderHelper):", line):
-                      calls.append(line.strip().split("//", 1)[-1].strip())
-              if calls:
-                  print("  CALLER:", head[:220])
-                  for call in calls:
-                      print("    TARGET:", call[:220])
+          current_method = ""
+          calls = []
+          for line in code.stdout.splitlines():
+              if re.match(r"^  .+;\\s*$", line):
+                  if calls:
+                      print("  CALLER:", current_method[:220])
+                      for call in calls:
+                          print("    TARGET:", call[:220])
+                  current_method = line.strip()
+                  calls = []
+              if "getEnergyFont" in line or "renderHelper" in line:
+                  calls.append(line.strip())
+          if calls:
+              print("  CALLER:", current_method[:220])
+              for call in calls:
+                  print("    TARGET:", call[:220])
           print("END ENERGY FONT / RENDER HELPER CALL SITES")
-          # Inspect only the font helper's field and initializer signatures/shape.
+          # Inspect the energy-font fields and the static initializer's relevant operations.
           font_helper = "com.megacrit.cardcrawl.helpers.FontHelper"
           fh = subprocess.run(
               ["javap", "-classpath", str(jar), "-p", "-c", "-s", font_helper],
               text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
           )
           print("FONTHELPER ENERGY FONT STRUCTURE:")
-          for block in re.split(r"(?m)(?=^  .+;$)", fh.stdout):
-              head = next((x.strip() for x in block.splitlines()
-                           if x.strip() and not x.strip().startswith(("descriptor:", "Code:", "LineNumberTable:"))), "")
-              if re.search(r"(?i)cardEnergyFont|<clinit>", head):
-                  print("  MEMBER:", head[:220])
-                  if "<clinit>" in head:
-                      ops = []
-                      for line in block.splitlines():
-                          m = re.match(r"\s*\d+:\s+([a-z][a-z0-9_]*)(?:\s+(.*))?$", line)
-                          if m:
-                              op, operand = m.group(1), (m.group(2) or "").strip()
-                              if op.startswith(("getstatic", "putstatic", "invoke", "new", "checkcast")):
-                                  operand = re.sub(r"//.*$", "", operand).strip()
-                                  ops.append(op + ((" " + operand[:120]) if operand else ""))
-                      print("    initializer-shape:", ", ".join(ops[:100]))
+          current_method = ""
+          clinit_ops = []
+          for line in fh.stdout.splitlines():
+              if re.match(r"^  .+;\\s*$", line):
+                  current_method = line.strip()
+              if "cardEnergyFont" in line or current_method.endswith("static {}"):
+                  print("  MEMBER:", current_method[:220], "|", line.strip()[:220])
+              if current_method.endswith("static {}") and re.match(r"\\s*\\d+:\\s+", line):
+                  clinit_ops.append(line.strip())
+          if clinit_ops:
+              print("  STATIC INITIALIZER OPS:", " | ".join(clinit_ops[:100]))
           print("END FONTHELPER ENERGY FONT STRUCTURE")
           print("END FOCUSED STRUCTURAL TRACE")
 
