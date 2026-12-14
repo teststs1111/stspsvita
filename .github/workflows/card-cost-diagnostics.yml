@@ -199,14 +199,14 @@ jobs:
                   print("   ", line.strip()[:260])
           # Identify which AbstractCard methods invoke the energy-font selector and render helper.
           print("ENERGY FONT / RENDER HELPER CALL SITES:")
-          for block in re.split(r"(?m)(?=^  [^\\n]*\\);$)", code.stdout):
+          for block in re.split(r"(?m)(?=^  .+;$)", code.stdout):
               head = next((x.strip() for x in block.splitlines()
                            if x.strip() and not x.strip().startswith(("descriptor:", "Code:", "LineNumberTable:"))), "")
               if not head:
                   continue
               calls = []
               for line in block.splitlines():
-                  if re.search(r"// .*\\.(getEnergyFont|renderHelper):", line):
+                  if re.search(r"// .*\.(getEnergyFont|renderHelper):", line):
                       calls.append(line.strip().split("//", 1)[-1].strip())
               if calls:
                   print("  CALLER:", head[:220])
@@ -220,7 +220,7 @@ jobs:
               text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
           )
           print("FONTHELPER ENERGY FONT STRUCTURE:")
-          for block in re.split(r"(?m)(?=^  [^\\n]*\\);$)", fh.stdout):
+          for block in re.split(r"(?m)(?=^  .+;$)", fh.stdout):
               head = next((x.strip() for x in block.splitlines()
                            if x.strip() and not x.strip().startswith(("descriptor:", "Code:", "LineNumberTable:"))), "")
               if re.search(r"(?i)cardEnergyFont|<clinit>", head):
@@ -228,7 +228,7 @@ jobs:
                   if "<clinit>" in head:
                       ops = []
                       for line in block.splitlines():
-                          m = re.match(r"\\s*\\d+:\\s+([a-z][a-z0-9_]*)(?:\\s+(.*))?$", line)
+                          m = re.match(r"\s*\d+:\s+([a-z][a-z0-9_]*)(?:\s+(.*))?$", line)
                           if m:
                               op, operand = m.group(1), (m.group(2) or "").strip()
                               if op.startswith(("getstatic", "putstatic", "invoke", "new", "checkcast")):
