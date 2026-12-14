@@ -202,7 +202,7 @@ jobs:
           current_method = ""
           calls = []
           for line in code.stdout.splitlines():
-              if re.match(r"^  .+;\\s*$", line):
+              if re.match(r"^  .+;\s*$", line):
                   if calls:
                       print("  CALLER:", current_method[:220])
                       for call in calls:
@@ -226,11 +226,11 @@ jobs:
           current_method = ""
           clinit_ops = []
           for line in fh.stdout.splitlines():
-              if re.match(r"^  .+;\\s*$", line):
+              if re.match(r"^  .+;\s*$", line):
                   current_method = line.strip()
               if "cardEnergyFont" in line or current_method.endswith("static {}"):
                   print("  MEMBER:", current_method[:220], "|", line.strip()[:220])
-              if current_method.endswith("static {}") and re.match(r"\\s*\\d+:\\s+", line):
+              if current_method.endswith("static {}") and re.match(r"\s*\d+:\s+", line):
                   clinit_ops.append(line.strip())
           if clinit_ops:
               print("  STATIC INITIALIZER OPS:", " | ".join(clinit_ops[:100]))
