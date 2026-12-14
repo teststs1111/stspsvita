@@ -182,7 +182,7 @@ jobs:
                       insns.append(op + ((" " + operand[:150]) if operand else ""))
                   else:
                       insns.append(op)
-              print("    instruction-shape:", ", ".join(insns[:100]))
+              print("    instruction-shape:", ", ".join(insns[:240]))
           # Resolve only constant-pool entries referenced by the focused trace.
           verbose = subprocess.run(
               ["javap", "-classpath", str(jar), "-p", "-v", target],
