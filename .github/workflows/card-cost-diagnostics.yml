@@ -235,6 +235,30 @@ jobs:
           if clinit_ops:
               print("  STATIC INITIALIZER OPS:", " | ".join(clinit_ops[:100]))
           print("END FONTHELPER ENERGY FONT STRUCTURE")
+          # Trace font initialization and the SCP font-texture cleanup lifecycle.
+          print("FONTHELPER INITIALIZE / SCP CLEANUP TRACE:")
+          fh_verbose = subprocess.run(
+              ["javap", "-classpath", str(jar), "-p", "-c", "-s", font_helper],
+              text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+          )
+          active = False
+          active_name = ""
+          for line in fh_verbose.stdout.splitlines():
+              if re.match(r"^  (?!\\d+:).*(?:\\([^;]*\\);|static \\{\\};)\\s*$", line):
+                  active_name = line.strip()
+                  active = ("initialize(" in active_name or "ClearSCPFontTextures(" in active_name
+                            or "renderRotatedText(" in active_name)
+                  if active:
+                      print("  METHOD:", active_name[:220])
+              elif active:
+                  if re.match(r"\\s*\\d+:\\s+", line):
+                      print("   OP:", line.strip()[:220])
+                  elif line.strip().startswith(("descriptor:", "Code:", "LineNumberTable:")):
+                      continue
+                  elif line.startswith("  ") and line.strip() and not line.startswith("    "):
+                      active = False
+          print("END FONTHELPER INITIALIZE / SCP CLEANUP TRACE")
+
           print("END FOCUSED STRUCTURAL TRACE")
 
           PY
